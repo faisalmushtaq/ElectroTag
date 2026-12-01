@@ -85,6 +85,7 @@ LETTERS = string.ascii_uppercase
 #: Why a recording (or a window of it) got no task, in the answer's ``skipped``.
 SKIP_REASONS = {
     "retired": "the recording is retired",
+    "power_line_unknown": "the recording's power-line frequency is not known yet (Recordings, Power-line frequency)",
     "has_task": "the recording already has an open task",
     "too_few_annotators": "too few of the chosen annotators are free for it",
     "window_outside": "the window lies beyond the end of the recording",
@@ -671,6 +672,13 @@ class Tasks:
         skipped = [{"recording_id": r, "reason": "retired"} for r in wanted
                    if (registered[r].get("registration") or {}).get("retired")]
         gone = {s["recording_id"] for s in skipped}
+        # Given to no one until its power-line frequency is known (electrotag/web/power_line.py): "all" leaves those
+        # out, a list naming one is refused.
+        unknown = [r for r in self.service.power_line.unknown(registered[r] for r in wanted) if r not in gone]
+        if unknown and body.get("all") is not True:
+            raise self.service.power_line.error(unknown, "be shared out in tasks")
+        skipped += [{"recording_id": r, "reason": "power_line_unknown"} for r in unknown]
+        gone |= set(unknown)
         return [registered[r] for r in wanted if r not in gone], skipped
 
     def _gold(self, body: dict[str, Any]) -> Any:
@@ -1002,6 +1010,9 @@ class Tasks:
                 raise ApiError(404, "unknown_user", f"{add} has no account in this study")
             if rec.get("status", "active") != "active":
                 raise ApiError(409, "disabled", f"{add}'s account is switched off")
+            m = self.store.manifest(SCOPE_STUDY, rid)
+            if m is not None:  # given to no one more until its power-line frequency is known (power_line.py)
+                self.service.power_line.require_known([m], f"be given to {add}")
             held = self._holdings().get(rid, {})
             if add in held and held[add] and held[add] != task["task_id"]:
                 raise ApiError(409, "task_conflict", f"{add} already holds {task.get('file_name') or rid} for another "

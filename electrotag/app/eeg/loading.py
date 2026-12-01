@@ -18,7 +18,7 @@ import gc
 import tempfile
 import warnings
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -38,6 +38,7 @@ from electrotag.app.eeg.events import (
     events_from_tsv,
 )
 from electrotag.app.eeg.filtering import FilterReport, apply_view_filters
+from electrotag.app.eeg.power_line import power_line_from_sidecar, power_line_warning, usable_hz
 from electrotag.app.io.atomic import sha256_file
 from electrotag.app.io.bids import load_json_chain
 from electrotag.app.io.discovery import RecordingFiles
@@ -93,6 +94,11 @@ class LoadedRecording:
     cache_path: Path | None = None
     trigger_channels: list[str] = field(default_factory=list)  # hidden; read for the original events
     amplitude_report: AmplitudeReport = field(default_factory=AmplitudeReport)
+
+    @property
+    def power_line(self) -> dict[str, Any]:
+        """The recording's power-line frequency from its eeg.json (electrotag/app/eeg/power_line.py)."""
+        return power_line_from_sidecar(self.eeg_sidecar)
 
     @property
     def display_scalings(self) -> dict[str, float]:
@@ -328,8 +334,10 @@ def load_recording(
     *,
     progress: ProgressCallback | None = None,
     cache_dir: Path | None = None,
+    use_power_line: bool = True,
 ) -> LoadedRecording:
-    """Validate and open a recording; return the viewing copy and all checks."""
+    """Validate and open a recording; return the viewing copy and all checks. With ``use_power_line`` (the default),
+    the notch filter is set at the power-line frequency the recording's eeg.json gives, when it is 50 or 60 Hz."""
 
     def say(msg: str) -> None:
         if progress is not None:
@@ -415,11 +423,15 @@ def load_recording(
         warnings_out.append(
             f"eeg.json SamplingFrequency ({sf_json} Hz) differs from the recording ({timing.sfreq} Hz)"
         )
-    plf = eeg_sidecar.get("PowerLineFrequency")
-    if filters.notch_enabled and isinstance(plf, (int, float)) and float(plf) != float(filters.notch_hz):
-        warnings_out.append(
-            f"eeg.json gives a power-line frequency of {plf} Hz but the notch filter is set to {filters.notch_hz:g} Hz"
-        )
+    # The notch filter is set at the recording's own power-line frequency when its eeg.json gives 50 or 60 Hz
+    # (electrotag/app/eeg/power_line.py); the study's setting is used otherwise, and for another frequency, which the
+    # study team confirms first (electrotag/web/power_line.py).
+    plf_hz = usable_hz(eeg_sidecar.get("PowerLineFrequency"))
+    if use_power_line and filters.notch_enabled and plf_hz is not None and float(plf_hz) != float(filters.notch_hz):
+        filters = replace(filters, notch_hz=float(plf_hz))
+    unusable = power_line_warning(eeg_sidecar)
+    if unusable:
+        warnings_out.append(unusable)
 
     discontinuities = _discontinuities(raw, timing)
     if discontinuities:

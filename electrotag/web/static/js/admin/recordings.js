@@ -20,6 +20,7 @@ import {
 import { DEFAULT_DATASET_ID, collisionsOf, datasetBody, prefixed } from './datasets_model.js';
 import { findPositions, positionsText, withElectrodePositions } from './positions.js';
 import { folderLine, recordingsFolder } from '../views/folder.js';
+import { powerLineCard } from './power_line.js';
 
 /** The module that reads recordings for the register (js/eeg/register.js); tests may replace it. */
 export async function loadRegisterModule() {
@@ -44,10 +45,11 @@ export class RecordingsSection {
     this.detail = h('div.admin-detail', { hidden: true });
     this._buildList();
     this._buildAdd();
+    this.powerLine = powerLineCard(this); // each recording's power-line frequency, for its notch filter
     this.el = h('section.admin-section', { 'data-section': 'recordings' },
       sectionHead('Recordings', 'The recordings of the study and of its reference sets. Each is known by its description (its manifest): the EEG stays on the computers where the files are.'),
       this.msg,
-      this.addCard, this.listCard, this.detail);
+      this.powerLine.el, this.addCard, this.listCard, this.detail);
   }
 
   async show(params) {
@@ -56,6 +58,7 @@ export class RecordingsSection {
     if (params.dataset) { this._wantDataset = params.dataset; this.addScope.value = 'study'; }
     await this.reload();
     if (params.dataset) setTimeout(() => this.addCard.scrollIntoView({ block: 'start' }), 0);
+    if (params.powerLine) setTimeout(() => this.powerLine.el.scrollIntoView({ block: 'start' }), 0);
     if (params.recording) {
       const r = this.recordings.find((x) => x.recording_id === params.recording && (!params.scope || x.scope === params.scope));
       if (r) this.openDetail(r);
@@ -83,6 +86,7 @@ export class RecordingsSection {
     this._fillDatasets();
     this._filter();
     if (this.detailKey) this._renderDetail();
+    await this.powerLine.load();
   }
 
   _scopes() {

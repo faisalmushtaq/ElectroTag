@@ -307,6 +307,14 @@ export function dataTable(columns, rows = [], {
   wrap.selected = () => (selectable ? ordered().map((r) => rowKey(r)).filter((k) => chosen.has(k)) : []);
   wrap.selectedRows = () => (selectable ? ordered().filter((r) => chosen.has(rowKey(r))) : []);
   wrap.clearSelection = () => { chosen.clear(); render(); changed(); };
+  /** Tick every row (on every page) for which `fn(row)` is true, and only those. */
+  wrap.selectWhere = (fn) => {
+    if (!selectable) return;
+    chosen.clear();
+    for (const r of data) if (fn(r)) chosen.add(rowKey(r));
+    render();
+    changed();
+  };
   /** The rows in the order shown (for downloads). */
   wrap.rows = () => ordered();
   render();

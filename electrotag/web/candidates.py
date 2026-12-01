@@ -49,7 +49,7 @@ from electrotag.web import audit
 from electrotag.web.datasets import DEFAULT_DATASET_ID
 from electrotag.web.errors import ApiError
 from electrotag.web.expert import expert_op
-from electrotag.web.manifest import SCOPE_STUDY, dataset_of
+from electrotag.web.manifest import SCOPE_STUDY, dataset_of, manifest_head
 from electrotag.web.store import User, parse_roles
 
 if TYPE_CHECKING:
@@ -156,6 +156,9 @@ class Candidates:
         if not self.may_browse(user, _effective_dataset(m)):
             raise ApiError(403, "no_access", f"You have not been given the dataset that {rid} belongs to. Ask the "
                            "study team to let you look through it.")
+        if self.service.power_line.hidden_from_experts(manifest_head(m)):
+            raise ApiError(409, "power_line_unknown", f"{rid} is not ready to look through yet: the study team has "
+                           "still to find its power-line frequency, which sets its notch filter.")
         return m
 
     # ------------------------------------------------------------- the records
@@ -195,8 +198,10 @@ class Candidates:
         notes = self._notes(user.annotator_id)
         requests = {r.get("recording_id"): r for r in self._requests(user.annotator_id)}
         out = []
+        hidden = self.service.power_line.hidden_from_experts
         for d in self._datasets_of(user):
-            rids = [h["recording_id"] for h in heads if h["dataset_id"] == d["dataset_id"] and not h["retired"]]
+            rids = [h["recording_id"] for h in heads if h["dataset_id"] == d["dataset_id"] and not h["retired"]
+                    and not hidden(h)]
             out.append({"dataset_id": d["dataset_id"], "name": d.get("name", ""),
                         "description": d.get("description", ""), "n_recordings": len(rids),
                         "n_rated": sum(1 for r in rids if (notes.get(r) or {}).get("rating") in RATINGS),
@@ -217,7 +222,7 @@ class Candidates:
         names = self._set_names()
         rows = []
         for h in self.service.datasets.heads():
-            if h["dataset_id"] != rec["dataset_id"] or h["retired"]:
+            if h["dataset_id"] != rec["dataset_id"] or h["retired"] or self.service.power_line.hidden_from_experts(h):
                 continue
             n = self.notes_out(notes.get(h["recording_id"]))
             r = requests.get(h["recording_id"])
@@ -483,6 +488,9 @@ class Candidates:
         if access and aid not in self._expert_ids():
             raise ApiError(409, "not_expert", f"{aid} is not one of the study's experts. Give them the expert role in "
                            "People first.")
+        if access and not any(g.get("dataset_id") == did and g.get("annotator_id") == aid for g in self.grants(aid)):
+            # a dataset is given to look through once its recordings' power-line frequencies are known (power_line.py)
+            self.service.power_line.require_dataset(did, f"be given to {aid} to look through")
         now = now_local_iso()
         changed = {"value": False}
 

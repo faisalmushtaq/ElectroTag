@@ -29,6 +29,7 @@ another way, for example on an encrypted drive, and open them in their own brows
   - [Tracking](#tracking)
 - [Recordings](#recordings)
   - [Adding recordings from this computer](#adding-recordings-from-this-computer)
+  - [Power-line frequency](#power-line-frequency)
   - [Notes, retiring and removing](#notes-retiring-and-removing)
 - [Giving out work](#giving-out-work)
   - [Assignments](#assignments)
@@ -492,7 +493,8 @@ on the command line: it finds the recordings among the files (EDF, BDF and Brain
 with its .vhdr, .vmrk and .eeg files), works out the fingerprint of each data file, reads the
 channels and their types, the original events and the stretches without data, and uses the BIDS
 files beside each recording (channels.tsv for channel types and bad channels, events.tsv and its
-JSON for the events). The study's settings for hidden channels and channel types apply. A
+JSON for the events, and eeg.json for the power-line frequency that sets the notch filter, below).
+The study's settings for hidden channels and channel types apply. A
 progress bar shows how far it has got; large recordings take a little while, because every byte of
 the data file goes into its fingerprint.
 
@@ -538,6 +540,56 @@ recording with saved results allows for the very same file. A recording's page s
 positions came from; recordings added before this question, or with `electrotag-web register`, have
 no positions of their own, and each annotator's browser places their electrodes as the channel
 chooser does (from an electrodes.tsv opened with the recording, or from standard names).
+
+### Power-line frequency
+
+Each recording's notch filter is set at the power-line (mains) frequency of the place where it was
+recorded, so that a study can hold recordings from countries with 50 Hz and 60 Hz mains side by
+side. Registration reads it from the recording's BIDS eeg.json (`PowerLineFrequency`, inherited from
+the folders above it as BIDS allows), and annotators, experts and trainees then see that recording
+with its notch filter at that frequency, whatever the study's setting (which still decides whether
+the notch filter is on, and its harmonics). Any number is taken as the frequency, written as a
+number or as a number in quotes (`"50"`), exactly as it is, without rounding. Mains are 50 Hz or
+60 Hz, so a recording whose eeg.json gives another number (`55`, `49.9`, `100`) is registered with a
+warning and flagged for you to confirm; one whose eeg.json gives no frequency, or something that is
+not a number (`"n/a"`, `"50 Hz"`, `true`), is registered with a warning too. Either way it cannot be
+given to anyone, in an assignment, a task, a hand-out, a training programme or a dataset for experts
+to look through, until its frequency is known and, when it is not 50 or 60 Hz, confirmed; until then
+it opens with the study's notch setting. Assigning "all" recordings, a share-out and a hand-out
+leave such recordings out, with the reason; naming one is refused with the list of those that need
+a frequency.
+
+The Power-line frequency card at the top of Recordings lists the recordings without one, and those
+waiting for you to confirm theirs, and a notice at the top of the admin area says how many there
+are whenever you sign in. To confirm frequencies other than 50 or 60 Hz as the eeg.json gives them,
+choose Confirm all, which confirms every one waiting at once, or tick some recordings and choose
+Confirm the ticked as their eeg.json gives. Tick all, Tick all to confirm and Untick all, above the
+list, tick on every page, so that a large upload is dealt with in one step; the page sends it to the
+study in parts of 1000 recordings. The notch filter is then at each recording's own frequency, and the confirmation holds when the same recording is registered again with the
+same frequency. Otherwise, find the frequency in one of three ways. Choose their folder… (or Choose their files…) reads it from the
+recordings' own eeg.json: choose the folder you registered them from, and only the eeg.json files of
+the recordings listed are read, each checked against the fingerprint kept when the recording was
+registered (a sidecar that has changed since is named, and the recording left as it was) and the
+data file checked by its size; a frequency other than 50 or 60 Hz found there waits for you to
+confirm it. Otherwise tick recordings and choose 50 Hz, 60 Hz or Another frequency… (typed in Hz,
+taken as it is) for them, or choose a default for a dataset in the same way: its recordings without
+a frequency take the default at once, and so do those registered in it later without one in their
+eeg.json. A frequency from the eeg.json always comes first (a default never replaces one waiting to
+be confirmed), and registering a recording again keeps a frequency you chose for it when its eeg.json still
+gives none. Every choice is written to the audit log.
+
+While the study fixes the notch filter off for everyone (Study settings, Display filters: the notch
+filter unticked with Fix these filters for every annotator), no one sees a notch, so the frequency is
+not needed: recordings are given out without one, the notice stays away, and the card says so while
+still listing the recordings without one, so that you can find their frequency beforehand. Once the
+notch filter is on again, or no longer fixed, recordings without a frequency wait for one again.
+
+Recordings registered before 1 December 2026, when ElectroTag began reading the frequency, are
+listed as not looked for yet, and the notice asks you to choose their folder again. What was given
+out before then stays given: their assignments, and the datasets experts were given to look
+through, are kept, and until the frequency is known those recordings open with the notch filter at
+the study's setting, as before. New recordings without a frequency are not offered to experts
+looking through a dataset until it is found.
 
 If you close the page before Add, nothing is registered. If the connection fails part of the way
 through, the page says how many recordings were added; choose Add again for the rest, and those
@@ -1272,7 +1324,9 @@ The study settings apply to every annotator, from the next time they open a reco
 
 **The study's name** is shown on the sign-in page and in the header. **Display filters** choose the
 high-pass filter and the notch filter at the mains frequency (50 Hz in the UK and Europe, 60 Hz in
-North America), with or without its harmonics. They change only what is shown, never the
+North America), with or without its harmonics. The notch filter of a recording whose power-line
+frequency is known (Recordings, "Power-line frequency") is set at that frequency instead; the
+setting here is used for the others. They change only what is shown, never the
 recordings. Tick Fix these filters for every annotator for a reliability study, so that everyone
 sees the same traces. **The display** chooses how many seconds and channels fill the screen at
 first, the starting choice of channel colours (none, by region of the head, by side or by channel

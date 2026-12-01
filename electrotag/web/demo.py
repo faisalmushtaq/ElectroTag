@@ -74,8 +74,9 @@ def build_demo(directory: Path | str, *, fresh: bool = False, say: Any = print, 
     store = FilesStore(study_dir, demo=True)
     try:
         say("Registering the recordings (each is read with ElectroTag's loader, as for annotation):")
-        reg = register_dataset(dataset, store, say=say)
-        register_dataset(training_source, store, say=say)
+        # the simulation's mains are 50 Hz, as its eeg.json files say (for a file without one, the same)
+        reg = register_dataset(dataset, store, say=say, power_line_hz=50)
+        register_dataset(training_source, store, say=say, power_line_hz=50)
         study_recordings = sorted(m["recording_id"] for m in reg.manifests)
         for aid, name, roles in DEMO_USERS:
             store.db.add_user(aid, DEMO_PASSWORD, display_name=name, roles=roles.split(","), replace=True)

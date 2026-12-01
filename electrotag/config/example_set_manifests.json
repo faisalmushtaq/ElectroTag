@@ -504,7 +504,12 @@
    "warnings": [],
    "notes": [
     "Display channel types set from channels.tsv for 3 channel(s)"
-   ]
+   ],
+   "power_line": {
+    "hz": 50,
+    "source": "eeg_json",
+    "value": null
+   }
   },
   {
    "schema": "electrotag.web_manifest",
@@ -1060,7 +1065,12 @@
    "warnings": [],
    "notes": [
     "Display channel types set from channels.tsv for 3 channel(s)"
-   ]
+   ],
+   "power_line": {
+    "hz": 50,
+    "source": "eeg_json",
+    "value": null
+   }
   },
   {
    "schema": "electrotag.web_manifest",
@@ -1688,7 +1698,12 @@
    "warnings": [],
    "notes": [
     "Display channel types set from channels.tsv for 3 channel(s)"
-   ]
+   ],
+   "power_line": {
+    "hz": 50,
+    "source": "eeg_json",
+    "value": null
+   }
   }
  ]
 }

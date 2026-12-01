@@ -76,6 +76,8 @@ export const ALLOWED = [
   ['admin (saved_work_withdraw|saved_work_restore|withdrawals_list)', '(withdrawal|withdrawals\\[\\])\\.(withdrawal_id|withdrawn_at)', 'type', 'each side makes its own ID and stamps its own time'],
 
   // Until the sandbox's own answers (js/api/demo.js) carry `task: null`, the browser reads a missing task as none.
+  ['.*', '(.*\\.)?(power_line|power_line_hz|power_line_unknown)', 'any',
+    "each recording's power-line frequency (power_line.py): the sandbox's notch filter follows the study's setting, and it gives out recordings without asking for it"],
   ['match.*', 'earlier_marks', 'any', 'the sandbox cannot look for training recordings (demo_expert.js), so it has no marks to offer back'],
   ['.*', '(items\\[\\]\\.)?task', 'any', 'the sandbox makes no tasks (they need the study server: demo_admin.js SERVER_ONLY), so its items and matches have none'],
 ];

@@ -1580,7 +1580,9 @@ def test_manifest_heads_read_no_blobs_and_fill_in_older_manifests(service: Study
     snap.reference.update({k: firestore.DELETE_FIELD for k in ("heads_v", "format", "n_channels", "dataset_id")})
     again = {h["recording_id"]: h for h in store.manifest_heads("study")}
     assert again[SUB3] == heads[SUB3]
-    assert snap.reference.get().to_dict()["heads_v"] == 1, "written back once"
+    from electrotag.web.store_firestore import HEADS_VERSION
+
+    assert snap.reference.get().to_dict()["heads_v"] == HEADS_VERSION, "written back once"
     admin_ok(service, "dataset_create", {"request_id": "3" * 32, "dataset_id": "pilot", "name": "Pilot"})
     admin_ok(service, "recordings_move", {"recording_ids": [SUB1], "dataset_id": "pilot"})
     assert {h["recording_id"]: h["dataset_id"] for h in store.manifest_heads("study")}[SUB1] == "pilot"

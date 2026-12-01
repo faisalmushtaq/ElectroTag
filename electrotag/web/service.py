@@ -337,6 +337,9 @@ class StudyService:
         from electrotag.web.candidates import Candidates
 
         self.candidates = Candidates(self)  # experts looking through datasets for training recordings
+        from electrotag.web.power_line import PowerLine
+
+        self.power_line = PowerLine(self)  # each recording's power-line frequency, which sets its notch filter
         self.tracking = Tracking(self)
         from electrotag.web.questionnaire import Questionnaire
 

@@ -75,10 +75,12 @@ export function keyStep(e) {
   return e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0;
 }
 
-function studyFilters(me) {
+/** The study's filters, the notch at the recording's own power-line frequency when its manifest gives it. */
+function studyFilters(me, manifest = null) {
   const f = (me && me.study && me.study.filters) || {};
+  const fileHz = manifest && typeof manifest.power_line_hz === 'number' && manifest.power_line_hz > 0 ? manifest.power_line_hz : null;
   return { highpassHz: f.highpass_enabled === false ? null : (f.highpass_hz || 1.0),
-    notchHz: f.notch_enabled === false ? null : (f.notch_hz || 50.0), notchHarmonics: Boolean(f.notch_harmonics) };
+    notchHz: f.notch_enabled === false ? null : (fileHz || f.notch_hz || 50.0), notchHarmonics: Boolean(f.notch_harmonics) };
 }
 
 export class SnippetsView {
@@ -274,7 +276,7 @@ export class SnippetsView {
     this._step(rid, `Reading ${name}…`);
     let rec = recording;
     try {
-      if (!rec) rec = await (await loadPart('readers')).openRecording(files, { fileName: name, filters: studyFilters(this.app.me) });
+      if (!rec) rec = await (await loadPart('readers')).openRecording(files, { fileName: name, filters: studyFilters(this.app.me, manifest) });
       const fp = await rec.fingerprint((f) => this._step(rid, `Checking ${name} (its fingerprint) ${Math.round(f * 100)}%`));
       const want = manifest.fingerprint || {};
       const same = fp.hex === String(want.hex || '').toLowerCase() && (!want.size_bytes || fp.sizeBytes === want.size_bytes);
@@ -374,7 +376,7 @@ export class SnippetsView {
     // the stretch at its place in the recording: the time axis reads as the text ("at 4.00 s")
     const durationS = (s1 - s0) / rec.sfreq;
     this.viewer = new EegViewer(this.host, {
-      recording: rec, channels: o.channels, scalings, events: [], gaps: o.manifest.gaps || [], catalogue: this.catalogue, filters: studyFilters(this.app.me),
+      recording: rec, channels: o.channels, scalings, events: [], gaps: o.manifest.gaps || [], catalogue: this.catalogue, filters: studyFilters(this.app.me, o.manifest),
       view: { duration_s: durationS, n_channels: o.channels.length },
     });
     this.viewer.setEdgeZonesVisible(false); // where the filters settle: nothing to do with the artifact shown

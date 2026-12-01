@@ -161,7 +161,7 @@ def cmd_register(a: argparse.Namespace) -> int:
     print(f"Registering the recordings in {a.dataset} (each is opened and checked with ElectroTag's loader):")
     try:
         reg = register_dataset(a.dataset, store, check_filters=not a.no_filter_check, include_sets=not a.no_sets,
-                               dataset_id=a.dataset_id)
+                               dataset_id=a.dataset_id, power_line_hz=a.power_line)
     except ValueError as exc:
         raise CommandError(str(exc)) from exc
     _audit_registration(store, reg, f"from the folder {Path(a.dataset).name}"
@@ -536,6 +536,9 @@ def build_parser(prog: str = "electrotag-web") -> argparse.ArgumentParser:
     s.add_argument("--dataset", dest="dataset_id", metavar="ID",
                    help="the study's source dataset to register the recordings into (made in the admin area's "
                         "Datasets; by default the built-in 'study-recordings')")
+    s.add_argument("--power-line", type=int, choices=(50, 60), default=None, metavar="HZ",
+                   help="the power-line frequency (50 or 60) of the recordings whose eeg.json gives none; without "
+                        "it, they wait for one chosen in the admin area before they can be given out")
     s.set_defaults(func=cmd_register)
 
     s = sub.add_parser("export-manifests", help="register a dataset into a file, to import where the study is")

@@ -86,13 +86,19 @@ def test_memory_mapped_display_copy_for_large_recordings(dataset, recordings, ca
 
 def test_iir_filters_recorded(recordings, settings, catalogue):
     filters = FilterSettings(method="iir", notch_hz=60.0)
-    lr = load_recording(recordings[SUB1], settings, filters, catalogue)
+    lr = load_recording(recordings[SUB1], settings, filters, catalogue, use_power_line=False)
     steps = lr.filter_report.to_dict()["steps"]
     assert steps[0]["parameters"]["iir_params"]["order"] == 4
     assert steps[1]["parameters"]["freqs"] == [60.0]
     assert lr.filter_report.transient_half_width_s > 0
-    # eeg.json says 50 Hz mains (UK), so a 60 Hz notch is flagged.
-    assert any("power-line frequency" in w for w in lr.warnings)
+
+
+def test_the_notch_is_set_at_the_power_line_frequency_of_the_eeg_json(recordings, settings, catalogue):
+    """eeg.json says 50 Hz mains (UK): the notch follows it whatever the study's setting, without a warning."""
+    lr = load_recording(recordings[SUB1], settings, FilterSettings(method="iir", notch_hz=60.0), catalogue)
+    assert lr.filter_report.to_dict()["steps"][1]["parameters"]["freqs"] == [50.0]
+    assert lr.power_line == {"hz": 50, "source": "eeg_json", "value": None}
+    assert not any("power-line frequency" in w for w in lr.warnings)
     lr.close()
 
 

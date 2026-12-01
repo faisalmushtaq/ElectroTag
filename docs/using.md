@@ -835,7 +835,8 @@ and I or a click on the name again shows them all. Use Page Up and Page Down to 
 channels. ElectroTag remembers whether you last used the overlay, in this browser.
 
 The Recording tab holds the viewing options: the 1 Hz high-pass filter and the notch filter for
-mains interference (50 Hz in the UK and Europe, 60 Hz in North America). They change only what you
+mains interference (50 Hz in the UK and Europe, 60 Hz in North America). Each recording opens with
+the notch at the mains frequency of the place where it was recorded, when the study knows it. They change only what you
 see; the file is never changed. Some studies fix these settings, and the tab then says so.
 No high-pass and No notch, in the toolbar, do the same in one press: each shows the EEG
 without that filter while it is pressed, so that you can see how the filter changes what you are

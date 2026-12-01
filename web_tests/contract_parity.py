@@ -53,7 +53,8 @@ def build_study(folder: Path) -> Path:
                   settings={"selection": {"strategy": "manual"}})
     store = FilesStore(study_dir, demo=True)
     try:
-        reg = register_dataset(recordings, store, say=quiet)
+        # the sandbox's simulated EDF files have no eeg.json; their mains are 50 Hz (js/eeg/synthetic.js)
+        reg = register_dataset(recordings, store, say=quiet, power_line_hz=50)
         by_id = {m["recording_id"]: m for m in reg.manifests}
         ts = spec["training_set"]
         rs = ReferenceSet.create(reference_sets_dir(training_source, None), ts["set_id"], name=ts["name"],
@@ -102,7 +103,7 @@ def build_study(folder: Path) -> Path:
                                       accepted_labels=tuple(it["accepted_labels"]), explanation=it["explanation"],
                                       context_s=it["context_s"]), labels)
         rs.save()
-        register_dataset(training_source, store, say=quiet)
+        register_dataset(training_source, store, say=quiet, power_line_hz=50)
         for u in spec["users"]:
             store.db.add_user(u["annotator_id"], u["password"], display_name=u["display_name"], role=u["role"],
                               roles=u.get("roles"), replace=True)

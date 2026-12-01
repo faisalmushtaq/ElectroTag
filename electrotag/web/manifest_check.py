@@ -367,12 +367,36 @@ def check_manifest(m: Any, *, scope: str, suffixes: tuple[str, ...]) -> dict[str
         }
         if m.get("electrode_positions") is not None:
             out["electrode_positions"] = _positions(m["electrode_positions"], ch_names, out["channel_types"])
+        if m.get("power_line") is not None:  # absent from manifests made before 1 December 2026 (left unchecked)
+            out["power_line"] = _power_line(m["power_line"])
         if out["files"]["path"] != rid:
             raise ManifestProblem("files.path must be the recording's own file (recording_id)")
         _usable(out)
         return out
     except ManifestProblem as exc:
         raise _fail(rid, str(exc)) from None
+
+
+def _power_line(v: Any) -> dict[str, Any]:
+    """A registration's ``power_line`` (electrotag/app/eeg/power_line.py): read from the eeg.json, never chosen by
+    the study team at registration (they choose one afterwards, electrotag/web/power_line.py)."""
+    if not isinstance(v, dict):
+        raise ManifestProblem("power_line must be an object")
+    from electrotag.app.eeg.power_line import MAX_HZ, is_mains, parse_hz
+
+    hz = v.get("hz")
+    if hz is not None and (isinstance(hz, str) or parse_hz(hz) is None):
+        raise ManifestProblem(f"power_line.hz must be a frequency above 0 and at most {MAX_HZ:g} Hz, or null")
+    value = v.get("value")
+    if value is not None:
+        value = _text(value, "power_line.value", limit=200)
+    if hz is None:
+        return {"hz": None, "source": "none", "value": value}
+    hz = parse_hz(hz)
+    if is_mains(hz):
+        return {"hz": hz, "source": "eeg_json", "value": None}
+    # another frequency, from the eeg.json: the study team confirms it before it is used (never a browser)
+    return {"hz": hz, "source": "eeg_json", "value": value, "confirmed": False}
 
 
 def _usable(m: dict[str, Any]) -> None:

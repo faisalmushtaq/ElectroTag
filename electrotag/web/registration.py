@@ -100,18 +100,23 @@ def collect(dataset_root: Path | str, settings: Any, catalogue: Any, *, check_fi
 
 
 def store_registration(store: Store, reg: Registration, *, by: str = "command", via: str = "command",
-                       dataset_id: str | None = None) -> None:
+                       dataset_id: str | None = None, power_line_hz: int | None = None) -> None:
     """Store the reference sets and manifests; a recording registered again keeps its notes and retirement.
 
     The study's own recordings go into the source dataset ``dataset_id`` (the built-in default dataset when it is
     None; electrotag/web/datasets.py): its ``path_prefix`` is put in front of their IDs, and a recording whose ID
-    belongs to another dataset's recording is left out (it moves to ``reg.failed`` with the reason)."""
+    belongs to another dataset's recording is left out (it moves to ``reg.failed`` with the reason). A recording
+    whose eeg.json gives no power-line frequency takes ``power_line_hz`` (50 or 60) when it is given, or keeps one
+    chosen for it before (electrotag/web/power_line.py)."""
     from electrotag.web.datasets import DEFAULT_DATASET_ID, Datasets
     from electrotag.web.errors import ApiError
     from electrotag.web.manifest import SCOPE_STUDY, prefix_manifest
+    from electrotag.web.power_line import keep_on_register, with_default
     from electrotag.web.service import StudyService
 
-    datasets = Datasets(StudyService(store)) if dataset_id else None
+    service = StudyService(store)
+    power_line = service.power_line
+    datasets = Datasets(service) if dataset_id else None
     target, prefix = DEFAULT_DATASET_ID, ""
     if datasets is not None:
         try:
@@ -135,18 +140,22 @@ def store_registration(store: Store, reg: Registration, *, by: str = "command", 
                              "notes": old_reg.get("notes", ""), "retired": bool(old_reg.get("retired", False))}
         if m["scope"] == SCOPE_STUDY and target != DEFAULT_DATASET_ID:
             m["registration"]["dataset_id"] = target
+        m = with_default(keep_on_register(m, old), power_line_hz)
+        if m["scope"] == SCOPE_STUDY:  # the dataset's default, for one still without a frequency
+            m = with_default(m, power_line.dataset_default(target), "dataset_default")
         store.add_manifest(m)
         kept.append(m)
     reg.manifests[:] = kept
 
 
 def register_dataset(dataset_root: Path | str, store: Store, *, check_filters: bool = True, include_sets: bool = True,
-                     say: Say = print, dataset_id: str | None = None) -> Registration:
+                     say: Say = print, dataset_id: str | None = None, power_line_hz: int | None = None) -> Registration:
     """Register every recording (and reference set) of a dataset folder in the study held by ``store``, into the
-    source dataset ``dataset_id`` (the built-in one when None)."""
+    source dataset ``dataset_id`` (the built-in one when None); ``power_line_hz`` for those whose eeg.json gives
+    no power-line frequency."""
     reg = collect(dataset_root, store.settings, store.catalogue, check_filters=check_filters,
                   include_sets=include_sets, say=say)
-    store_registration(store, reg, dataset_id=dataset_id)
+    store_registration(store, reg, dataset_id=dataset_id, power_line_hz=power_line_hz)
     return reg
 
 
