@@ -32,6 +32,9 @@ from electrotag.app.common import now_local_iso
 
 SCHEMA = "electrotag.interaction_log"
 SCHEMA_VERSION = "1.1.0"  # 1.1.0: no "client": "web" in the header or in visit_started
+#: The mode of a visit in which an expert looked through recordings for training material (from 1 December 2026):
+#: other conditions than study work, so the analyses of the logs leave these visits out unless asked for them.
+BROWSE_MODE = "browse"
 
 
 def _jsonable(value: Any) -> Any:

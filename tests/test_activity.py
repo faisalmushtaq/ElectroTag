@@ -373,3 +373,72 @@ def test_channels_seen_count_the_montage_rows_when_only_some_channels_are_shown(
     b.context = {}
     (row,) = rows_for(b.write()).recordings
     assert row["share_channels_seen"] == pytest.approx(8 / 22)
+
+
+# ------------------------------------------------------------------ looking for training recordings
+def test_visits_looking_for_training_recordings_are_left_out_unless_asked_for(tmp_path):
+    """An expert's browsing is logged in a visit of mode browse, made under other conditions than study work: every
+    table leaves it out unless include_browsing (electrotag activity --browsing) asks for it, and then its recordings
+    form rows of their own (segment browse) that no learning curve or count of recordings uses."""
+    own = LogBuilder(tmp_path / "own.jsonl", "E01", T0)
+    own.recording(0.0, "r1", 1, clicks=[2.0], annotations=[5.0], finish=10.0)
+    own.event(12.0, "browsing_started", recording_id="r2")
+    own.event(300.0, "browsing_ended", browse_visit_id="E01-browse")
+    own.event(301.0, "mouse_press", widget="button")
+    own.write()
+    browse = LogBuilder(tmp_path / "browse.jsonl", "E01", T0 + timedelta(seconds=13), mode="browse")
+    browse.context = {"recording": "r2", "window_no": 2}
+    browse.event(1.0, "recording_opened", segment="browse", mode="browse", duration_s=60.0, n_channels_shown=22)
+    browse.event(2.0, "annotation_created", via="eeg_drag", n_total=1, annotations=[{"id": "b1"}])
+    browse.event(3.0, "mouse_press", widget="QWidget", area="eeg")
+    browse.event(280.0, "browsing_closed", recording_id="r2", n_annotations=1)
+    browse.context = {}
+    browse.write()
+
+    t = rows_for(own.path, browse.path)
+    assert [v["mode"] for v in t.visits] == ["standard"]
+    assert [r["recording"] for r in t.recordings] == ["r1"]
+    assert any("training recordings" in w for w in t.warnings)
+    (visit,) = t.visits
+    assert visit["active_s"] < 60, "the time spent looking does not count as the person's own active time"
+
+    visits, warnings = read_logs([own.path, browse.path])
+    t = summarise(visits, warnings=warnings, include_browsing=True)
+    assert sorted(v["mode"] for v in t.visits) == ["browse", "standard"]
+    row = next(r for r in t.recordings if r["recording"] == "r2")
+    assert row["segment"] == "browse" and row["mode"] == "browse" and row["outcome"] == "finished"
+    assert row["final_annotations"] == "" and math.isnan(row["seconds_per_annotation"])
+    browse_visit = next(v for v in t.visits if v["mode"] == "browse")
+    assert browse_visit["recordings_opened"] == 0
+
+
+def test_marks_carried_from_browsing_are_flagged_and_not_timed(tmp_path):
+    """A recording opened with marks first made while looking keeps from_browsing, and its seconds per annotation stay
+    empty, since those marks were not made in the time the row measures."""
+    b = LogBuilder(tmp_path / "v.jsonl", "E01", T0)
+    b.context = {"recording": "r1", "window_no": 1}
+    b.event(0.0, "recording_opened", duration_s=60.0, n_channels_shown=22, resumed=False, annotations_restored=0,
+            from_browsing=4, from_browsing_choice="accept")
+    b.event(1.0, "mouse_press", widget="button")
+    b.event(2.0, "recording_finished", n_annotations=4)
+    b.context = {}
+    b.recording(10.0, "r2", 2, annotations=[15.0], finish=20.0)
+    b.write()
+    t = rows_for(b.path)
+    carried, own = t.recordings
+    assert carried["from_browsing"] == 4 and math.isnan(carried["seconds_per_annotation"])
+    assert own["from_browsing"] == "" and own["seconds_per_annotation"] == pytest.approx(10)
+
+
+def test_the_activity_command_includes_browsing_only_when_asked(tmp_path, capsys):
+    b = LogBuilder(tmp_path / "interaction_logs" / "annotator-E01" / "v_browse.jsonl", "E01", T0, mode="browse")
+    b.recording(0.0, "r1", 1, annotations=[5.0])
+    b.write()
+    a = LogBuilder(tmp_path / "interaction_logs" / "annotator-E01" / "v_standard.jsonl", "E01", T0)
+    a.recording(0.0, "r1", 1, annotations=[5.0], finish=6.0)
+    a.write()
+    tables, _ = write_activity([tmp_path], tmp_path / "out1", report=False)
+    assert [v["mode"] for v in tables.visits] == ["standard"]
+    assert activity_main([str(tmp_path), "--out", str(tmp_path / "out2"), "--no-report", "--browsing"]) == 0
+    text = (tmp_path / "out2" / "visits.tsv").read_text(encoding="utf-8")
+    assert "\tbrowse\t" in text

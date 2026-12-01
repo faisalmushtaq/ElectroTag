@@ -1007,6 +1007,7 @@ export class App {
     const names = ['session', 'workspace', 'device', 'deviceStore'];
     if (!tryOut && match.mode === 'guided') names.push('coach');
     if (!tryOut && match.revision) names.push('reviewPass');
+    if (!tryOut && match.earlier_marks) names.push('earlierMarks');
     const waited = !names.every(partNow);
     const parts = await this._openingParts(names, () => this.openWorkspace({ recording, match, sha, tryOut }));
     if (!parts || (waited && view && !this._stillOpen(view))) return; // the person went elsewhere while they loaded
@@ -1039,6 +1040,7 @@ export class App {
         }
       }
     }
+    const carried = !tryOut && match.earlier_marks ? await partNow('earlierMarks').offerEarlierMarks(this, session, match.earlier_marks) : null;
     if (!tryOut) void keepOnDevice(this, recording, match, sha);
     if (this.ws) this.ws.destroy();
     const ws = new Workspace(this, session, { kind: tryOut ? 'tryout' : 'annotate' });
@@ -1055,7 +1057,8 @@ export class App {
       ws._refreshState();
     }
     if (session.revision) partNow('reviewPass').attachFeedback(this, ws); // the review notes beside a revision of a reviewed recording
-    ws.logOpened({ recording_id: session.recordingId, match: match.status, ...(session.revision ? { revision: session.revision.version } : {}) });
+    ws.logOpened({ recording_id: session.recordingId, match: match.status, ...(session.revision ? { revision: session.revision.version } : {}), ...(carried ? carried.fields : {}) });
+    if (carried) carried.opened(ws);
     if (session.revision) {
       logger.event('revision_started', { session_id: session.sessionId, recording_id: session.recordingId, version: session.revision.version,
         revises: session.revision.revises, revises_saved_at: session.revision.saved_at || null, annotations_loaded: session.store.size, resumed: session.resumed });

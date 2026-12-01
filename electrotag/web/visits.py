@@ -28,7 +28,7 @@ from typing import TYPE_CHECKING, Any
 
 from electrotag import __version__
 from electrotag.app.common import now_local_iso
-from electrotag.app.session.interaction_log import SCHEMA, SCHEMA_VERSION
+from electrotag.app.session.interaction_log import BROWSE_MODE, SCHEMA, SCHEMA_VERSION
 from electrotag.web.errors import ApiError
 from electrotag.web.store import MODES, User
 
@@ -76,6 +76,9 @@ class Visits:
         programme = bool(body.get("programme"))
         set_id = self.store.programme(user.annotator_id) if programme else None
         mode = body.get("mode") if body.get("mode") in MODES else ("guided" if programme and set_id else "standard")
+        if body.get("mode") == BROWSE_MODE and user.is_expert and not programme:
+            # An expert looking for training recordings: a visit of its own, which the analyses leave out.
+            mode = BROWSE_MODE
         context_id = set_id or (str(body.get("context_id") or "") if mode != "standard" else "")
         client = _clean(body.get("client")) if isinstance(body.get("client"), dict) else {}
         screen = client.get("screen") if isinstance(client.get("screen"), dict) else {}

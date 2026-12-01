@@ -1,12 +1,13 @@
 // Looking for training recordings (docs/admin_area.md, "Looking for training recordings"): on the real study server,
 // the study team lets E01 look through the built-in dataset; E01 finds it in Find training recordings, opens a
 // recording from this computer, marks an artifact, rates it Yes, keeps a note and asks for it; none of this reaches the
-// results or E01's interaction log; the study team approves the request into the example set from Training, and the
-// recording awaits annotation on the set's page. In the demonstration the cards say that they need a study server, the
+// results, and it is logged only in a visit of its own (mode browse); the study team looks at E01's mark on the EEG,
+// approves the request into the example set from Training, and the recording awaits annotation on the set's page;
+// given the recording to annotate, E01 is asked whether to accept, edit or set aside the mark, and edits it. In the demonstration the cards say that they need a study server, the
 // coverage of the artifact types is shown, and Study settings keeps the types chosen.
 import fs from 'node:fs';
 import path from 'node:path';
-import { drag, eegPoint, signIn, waitForRoute, waitForTraces } from './helpers.mjs';
+import { clickDialogButton, drag, eegPoint, signIn, waitForRoute, waitForTraces } from './helpers.mjs';
 
 const PASSWORD = 'electrotag';
 const NOTE = 'Okapi: clear blinks in the first minute';
@@ -46,11 +47,22 @@ function filesHolding(dir, text) {
   return out;
 }
 
-/** How often the recording appears in E01's interaction logs. */
-function inLogs(t, rid) {
-  const dir = path.join(t.study.dir, 'study', 'Annotated_Events', 'interaction_logs', 'annotator-E01');
+const LOG_DIR = (t) => path.join(t.study.dir, 'study', 'Annotated_Events', 'interaction_logs', 'annotator-E01');
+const isBrowse = (f) => f.endsWith('_browse.jsonl');
+
+/** How often the recording appears in E01's interaction logs: those of study work, or (browse) those of looking. */
+function inLogs(t, rid, { browse = false } = {}) {
+  const dir = LOG_DIR(t);
   if (!fs.existsSync(dir)) return 0;
-  return fs.readdirSync(dir).reduce((n, f) => n + fs.readFileSync(path.join(dir, f), 'utf8').split(rid).length - 1, 0);
+  return fs.readdirSync(dir).filter((f) => isBrowse(f) === browse)
+    .reduce((n, f) => n + fs.readFileSync(path.join(dir, f), 'utf8').split(rid).length - 1, 0);
+}
+
+/** The events of E01's logs of study work (not looking), as objects. */
+function studyEvents(t) {
+  const dir = LOG_DIR(t);
+  return fs.readdirSync(dir).filter((f) => !isBrowse(f)).flatMap((f) => fs.readFileSync(path.join(dir, f), 'utf8').split('\n')
+    .filter(Boolean).map((line) => { try { return JSON.parse(line); } catch { return {}; } }));
 }
 
 export const tests = [
@@ -80,7 +92,7 @@ export const tests = [
       await page.waitForSelector('section[data-section="browse"] table');
       await t.screenshot(page, 'find_training_recordings');
 
-      // Open it from this computer, checked against the study's copy; the interaction log is paused from here on.
+      // Open it from this computer, checked against the study's copy; from here on it is logged in a visit of its own.
       await page.evaluate(async (r) => (await import(new URL('js/expert/browse_pass.js', location.href).href)).startBrowse(globalThis.ElectroTag, r), rid);
       await waitForRoute(page, 'expert-browsing');
       await page.setInputFiles('input[data-log="file-input"]', filesFor(t.study.dir, file));
@@ -107,10 +119,13 @@ export const tests = [
       assert.equal(mine.mine.note, NOTE);
       assert.equal(mine.mine.n_annotations, 1);
       assert.equal(mine.request.status, 'pending');
-      assert.deepEqual(filesHolding(path.join(t.study.dir, 'study', 'Annotated_Events'), mine.mine.annotations[0].annotation_id), [],
-        'the mark is in no result file, log or export');
-      assert.deepEqual(filesHolding(path.join(t.study.dir, 'study', 'Annotated_Events'), NOTE), []);
-      assert.equal(inLogs(t, rid), logsBefore, 'looking for training recordings is not in the interaction log');
+      assert.deepEqual(filesHolding(path.join(t.study.dir, 'study', 'Annotated_Events'), mine.mine.annotations[0].annotation_id).filter((f) => !isBrowse(f)), [],
+        'the mark is in no result file, export or log of study work');
+      assert.deepEqual(filesHolding(path.join(t.study.dir, 'study', 'Annotated_Events'), NOTE), [], 'the note is in no file, log or export');
+      assert.equal(inLogs(t, rid), logsBefore, 'looking for training recordings is not in the logs of study work');
+      assert.ok(inLogs(t, rid, { browse: true }) > 0, 'it is logged in a visit of its own, of mode browse');
+      const marks = studyEvents(t).filter((e) => e.type === 'browsing_started' || e.type === 'browsing_ended').map((e) => e.type);
+      assert.deepEqual(marks, ['browsing_started', 'browsing_ended'], 'the person\'s own visit says only that they were looking');
 
       // The study team: the request in Training, approved into the example set, then awaiting annotation there.
       const team = await t.newPage({ url: t.study.base, width: 1440, height: 900 });
@@ -124,6 +139,18 @@ export const tests = [
       assert.match(await requestRow.textContent(), /Yes/);
       assert.match(await requestRow.textContent(), /1 mark/);
       assert.doesNotMatch(await card.textContent(), /Okapi/, 'the expert\'s note stays their own');
+      // See on the EEG: the recording from this computer, with E01's mark read only, then back to Training.
+      await requestRow.locator('[data-log="request-marks"]').click();
+      await waitForRoute(team, 'admin-review');
+      await team.setInputFiles('input[data-log="file-input"]', filesFor(t.study.dir, file));
+      await team.waitForSelector('.request-marks', { timeout: 30000 });
+      await waitForTraces(team);
+      assert.deepEqual(await team.evaluate(() => [globalThis.ElectroTag.ws.store.size, globalThis.ElectroTag.ws.readOnly]), [1, true]);
+      assert.doesNotMatch(await team.textContent('.request-marks'), /Okapi/);
+      await t.screenshot(team, 'request_marks_on_the_eeg');
+      await team.click('.ws-header button[data-log="close"]');
+      await waitForRoute(team, 'admin-training');
+      await requestRow.waitFor({ timeout: 15000 });
       await requestRow.locator('input[type="checkbox"]').check();
       await card.locator('select[data-log="requests-set"]').selectOption('example');
       await card.locator('[data-log="requests-approve"]').click();
@@ -136,6 +163,22 @@ export const tests = [
       const back = await api(t, e01, '/expert/browse_recording_get', { recording_id: rid });
       assert.equal(back.request.status, 'approved');
       assert.equal(back.request.set_id, 'example');
+
+      // Given the recording to annotate, E01 is offered the mark made while looking, and edits it.
+      await api(t, admin, '/admin/assign', { annotator_ids: ['E01'], recording_ids: [rid] });
+      await page.evaluate(async () => { await globalThis.ElectroTag.loadAssignments(); await globalThis.ElectroTag.openFromComputer(null); });
+      await waitForRoute(page, 'open');
+      await page.setInputFiles('input[data-log="file-input"]', filesFor(t.study.dir, file));
+      await page.waitForSelector('.dialog', { timeout: 30000 });
+      assert.match(await page.textContent('.dialog'), /While looking for training recordings you marked/);
+      await clickDialogButton(page, 'Edit them');
+      await waitForRoute(page, 'annotate');
+      await waitForTraces(page);
+      const opened = await page.evaluate(() => globalThis.ElectroTag.ws.store.toJSON().map((a) => a.annotation_id));
+      assert.deepEqual(opened, [mine.mine.annotations[0].annotation_id], 'the mark, with its identity');
+      await page.evaluate(() => globalThis.ElectroTag.flushLog());
+      const carried = studyEvents(t).find((e) => e.type === 'recording_opened' && e.from_browsing === 1);
+      assert.ok(carried && carried.from_browsing_choice === 'edit', 'the log of study work says the recording opened with a mark from looking');
     },
   },
   {

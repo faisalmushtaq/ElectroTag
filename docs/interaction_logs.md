@@ -23,6 +23,7 @@ study in batches.
 - [File format](#file-format)
   - [Event kinds](#event-kinds)
 - [Making the tables and the report](#making-the-tables-and-the-report)
+  - [Looking for training recordings](#looking-for-training-recordings)
   - [Active time](#active-time)
   - [Ratings, notes, problems and reviews](#ratings-notes-problems-and-reviews)
   - [Expert work and skipped stages](#expert-work-and-skipped-stages)
@@ -78,11 +79,12 @@ no words typed beside Other, no name and no contact detail. The answers
 themselves are research data kept by annotator ID with the study's records
 ([file formats](file_formats.md), "The sign-up questionnaire").
 An expert looking at a recording for training (the expert area's Find
-training recordings, from 16 November 2026) is not logged either: from the
-moment the file is chosen until the expert leaves the recording, nothing of
-what they do reaches the log, and their marks, notes and ratings there are
-kept apart from every result ([the admin area](admin_area.md), "Looking for
-training recordings").
+training recordings) works under other conditions than in study work, so it is
+logged apart from it ("Looking for training recordings" below); their marks,
+notes and ratings there are kept apart from every result ([the admin
+area](admin_area.md), "Looking for training recordings"). The note itself is
+typed text and is never in any log. From 16 November to 1 December 2026 such a
+recording was not logged at all.
 
 ## Where the logs are
 
@@ -120,7 +122,8 @@ event; the last line may then be cut short, which the analysis reports and skips
 The **first line** is the header: `type` (`"header"`), `schema`
 (`"electrotag.interaction_log"`), `schema_version` (`"1.1.0"`), `started_at`
 (local time with its UTC offset), `visit_id`, `annotator_id`, `mode`
-(`standard`, `guided`, `practice` or `assessment`), `context_id` and
+(`standard`, `guided`, `practice` or `assessment`, or `browse` for an expert
+looking for training recordings), `context_id` and
 `reference_set` (for training), `programme` (true for the training programme),
 `assessment_kind`, `study_id`, `versions` (ElectroTag, Python, the study's
 back end and the browser's user agent), `os`, `screens` (the screen's width,
@@ -167,7 +170,10 @@ logger itself could not record).
 annotator's display choices, `overlay` and `value_readout` (whether the recording opened in the
 overlay and with the value under the pointer shown), and for work that is saved `elapsed_restored_s`, the
 time worked before when a draft was restored, `viewed_fraction`, and `revision`, the
-version a revision will save); `viewer_ready` (the viewer is on screen and
+version a revision will save; `from_browsing`, the annotations the recording opens with that the
+expert first made while looking for training recordings, and `from_browsing_choice`, whether they
+accepted them as they are, edited them or started over (`accept`, `edit` or `fresh`), when there
+were any); `viewer_ready` (the viewer is on screen and
 the clock starts); `annotations_snapshot` (since 30 October 2026: the annotations
 present when a recording opens, logged right after `recording_opened` when there are any, as after a
 restored draft, in a revision or in a correction; `part` and `n_parts`, at most 60 annotations an
@@ -553,6 +559,7 @@ the folder written by `electrotag web export`:
 ```
 electrotag activity "path/to/Annotated_Events"
 electrotag activity "path/to/Annotated_Events" --annotator A01 --events --out activity
+electrotag activity "path/to/Annotated_Events" --browsing   # with the experts' looking for training recordings
 ```
 
 Both write to `activity_reports/<date and time>/` in the results folder unless
@@ -579,6 +586,31 @@ changed, the conflicts they decided in adjudications with the mean seconds per
 decision, and the replays they watched with the minutes watched; and when a
 trainee skipped a stage of the training path, a Training stages skipped table
 lists the stages. The last table lists every row.
+
+### Looking for training recordings
+
+From 1 December 2026, an expert looking at a recording for training is logged in a visit of its
+own, of mode `browse` (a file `<time>_browse.jsonl`), because they work under other conditions than
+in study work: with their own marks that are never saved as work, no clock and no checks. Its
+`recording_opened` has `segment` and `mode` `browse` and the `dataset_id`, and the view's close is
+`browsing_closed` (`recording_id`, `n_annotations`). The person's own visit is paused meanwhile, as
+for the sign-up questionnaire, and records only `browsing_started` (`recording_id`) and
+`browsing_ended` (`browse_visit_id`, the visit that logged it, or null when the study could not open
+one), so that time counts as inactive, never as the person's active time.
+
+`electrotag activity` and the admin area's activity analysis leave the `browse` visits out, with a
+note in the report that says how many; `electrotag activity --browsing` takes them in, and each
+recording looked at is then a row of its own, `segment` `browse`, which no count of recordings, learning
+curve or comparison of first and last recordings uses. The download of the logs from Results holds
+them only when Experts looking for training recordings is ticked, and its `README.txt` says so. A
+saved version's own share of the logs never holds them, because its recordings are opened in mode
+`browse`.
+
+Once a recording is approved into a training set, the expert is offered their marks when they open
+it as study work. A recording that opens with them has `from_browsing` in its `recording_opened` and
+in its row of recordings.tsv, and its `seconds_per_annotation` is left empty, since those marks were
+not made in the time the row measures; the saved files say which annotations they are
+([file formats](file_formats.md), `session.context.from_browsing`).
 
 ### Active time
 
@@ -691,13 +723,14 @@ assessment recordings separately.
 | `mode` | standard, guided, practice or assessment: the recording's own mode (in the training programme one visit has recordings of several modes). |
 | `context_id` | Reference set of training work (empty for standard annotation). |
 | `recording` | Recording ID (path relative to the dataset); 'quiz' for the short-segment quiz. |
-| `segment` | recording (a recording opened for annotation), review (a practice recording reviewed against the reference), feedback (the annotator reading the reviews or corrections of their saved work, read only), correction (an expert correcting someone's saved work), replay (a session played back), adjudication (an expert deciding the conflicts between versions), planted (an expert trying a correct-the-marks exercise), tour (the platform tour), snippets (the gallery of artifact snippets), quiz, or training (training events outside a recording). |
+| `segment` | recording (a recording opened for annotation), review (a practice recording reviewed against the reference), feedback (the annotator reading the reviews or corrections of their saved work, read only), correction (an expert correcting someone's saved work), replay (a session played back), adjudication (an expert deciding the conflicts between versions), planted (an expert trying a correct-the-marks exercise), tour (the platform tour), snippets (the gallery of artifact snippets), quiz, training (training events outside a recording), or browse (an expert looking for training recordings, in the tables only when asked for). |
 | `window_no` | Number of the recording opened within the visit (1, 2, ...). |
 | `order` | Position among all of this annotator's rows, in the order they were started (1 = first). |
 | `order_in_mode` | The same, counting only rows of the same mode. |
 | `started_at` | Local date and time the recording opened, with its UTC offset. |
 | `outcome` | finished (Save and Finish; for a review or feedback row, closed), closed_without_saving, or not_finished (the log ended first). |
 | `resumed` | True if unfinished work from an earlier visit was restored. |
+| `from_browsing` | Annotations the recording opened with that were first made while looking for training recordings (other conditions than study work; empty for none). seconds_per_annotation is then left empty. |
 | `recording_duration_s` | Length of the recording in seconds. |
 | `n_channels_shown` | Channels shown in the viewer. |
 | `wall_s` | Seconds from opening the recording to finishing or closing it. |
@@ -725,7 +758,7 @@ assessment recordings separately.
 | `redos` | Redo steps. |
 | `final_annotations` | Annotations when the recording was saved (or when it was closed). |
 | `time_to_first_annotation_s` | Seconds from the viewer being ready to the first annotation. |
-| `seconds_per_annotation` | active_s divided by final_annotations (empty when there are none). |
+| `seconds_per_annotation` | active_s divided by final_annotations (empty when there are none, or when the recording opened with marks made while looking for training recordings). |
 | `annotations_per_active_minute` | annotations_created per active minute. |
 | `share_seen` | Proportion of the recording's time that was on screen at some point (0 to 1). |
 | `share_channels_seen` | Proportion of the channels that were on screen at some point (0 to 1). |

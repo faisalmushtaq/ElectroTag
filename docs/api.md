@@ -320,7 +320,10 @@ the seconds of the recording in the draft's `viewed` (overlaps counted once);
   "repeat": false,                      // a practice recording being annotated again
   "revision": null | {"version": 2, "revises": 1, "saved_at": "…", "annotations": [Annotation],
                       "bad_channels": ["T7"]},   // the channels marked bad in the version revised
-  "saved": null | {"version": 1, "saved_at": "…", "annotations": [Annotation]}   // with view_saved
+  "saved": null | {"version": 1, "saved_at": "…", "annotations": [Annotation]},  // with view_saved
+  "earlier_marks": null | {"annotations": [Annotation], "n_annotations", "labels": {type: n}, "marked_at",
+                           "annotation_ids": ["…"], "sets": [{"set_id", "name"}],
+                           "choice": null | "accept" | "edit" | "fresh", "chosen_at"}
 }
 ```
 
@@ -342,6 +345,16 @@ gives the version a submission will save (`version`), the version being revised
 browser opens with. `draft` is then the revision's own draft, if one was kept
 for that version. Without `revise`, a finished recording answers `done`, and
 its message says that it can be opened from the history to revise it.
+
+`earlier_marks` is given to an expert (or administrator) opening a study recording of their own in
+mode `standard`, not as a repeat rating, when they marked it while looking for training recordings
+and it has since been approved into a training set ("Looking for training recordings" below); it is
+null otherwise, and the sandbox always answers null. It holds those marks (never the expert's note),
+the training sets, and the choice kept with `browse_carry`, null until the expert chooses. With no
+draft to continue, the browser asks once whether to accept the marks as they are, edit them or start
+over; the marks keep their `annotation_id`, so a draft or a submission that holds them is known to
+have come from looking, and the saved files record it (`session.context.from_browsing`,
+docs/file_formats.md).
 
 With `"view_saved": true`, a finished study recording opens to read, with the
 feedback on it: the answer is `matched` (or `matched_metadata`) with the
@@ -860,7 +873,9 @@ These are the administrative operations of the training path (`POST /admin/{op}`
 server opens the visit's log, `interaction_logs/annotator-<ID>/<time>_<mode>.jsonl`,
 with the header of docs/interaction_logs.md, whose `"browser"` is the client
 object; `mode` and `context_id` are optional, and with
-`"programme": true` the visit is the trainee's programme). When the study does
+`"programme": true` the visit is the trainee's programme; `"mode": "browse"` opens, for an expert
+or administrator, a visit in which they look for training recordings, kept apart from study work and
+left out of the analyses of the logs, and is `standard` for anyone else). When the study does
 not record interactions, `visit_id` is null and nothing is logged. The server
 writes the `visit_started` event itself (with `t` 0).
 
@@ -1003,7 +1018,7 @@ study's own recordings have `"self_contained": false` and `"scope": "study"`.
 | `contacts_download` | `{}` | `{"columns", "rows": [{"annotator_id", "full_name", "email", "phone", "institution", "updated_at", "account": "active" \| "disabled" \| "removed"}], "csv", "warning", "file_name"}`: everyone's name and contact details; written to the audit log ("Downloaded the contact details of 4 people"), never repeated by the browser |
 | `competency` | `{"set_id", "annotator_id"}` | `{"report": {..}, "html": str}` (`competency_report`, made again and kept, and `competency_html`); 404 `not_complete` until every assessment recording is saved (also for a set without assessment recordings) |
 | `results_zip` | `{"include_contacts"?: false}` | `{"file_name", "base64", "size_bytes"}`: the results folder as `GET /admin/results.zip` gives it, quiz results, problem reports, reviews and the sign-up questionnaire's answers by annotator ID (`questionnaire/answers.tsv` and `.json`) included (docs/file_formats.md); with `include_contacts` also `contacts.csv`, everyone's name and contact details, a file that identifies people, and an entry in the audit log (`results_zip_contacts`); with the study's settings (`study/electrotag_study.json`), its audit log (`study/audit_log.jsonl`, oldest first), its recordings' manifests (`study/manifests.json`), the settings chosen before the study started with their confirmations (`study/preregistration.json`, the answer of `preregistration_get`) and, once saved, the pre-registered agreement settings in the form `electrotag-agreement --config` reads (`study/agreement_settings_preregistered.json`), and a `README.txt`; 413 `too_large` (with `size_bytes`) above 25,000,000 bytes (use `electrotag-web export`). Every download is in the audit log (`results_zip`), as are `GET /admin/results.zip` and `electrotag web export` (`results_export`), so that withdrawing saved work can say when a copy of it left the study |
-| `logs_zip` | `{"annotator_ids"?, "modes"?, "from"?, "to"?, "recording_ids"?}` | `{"file_name", "base64", "size_bytes", "visits", "events"}`: the visits' interaction logs as one zip, every one or those chosen (electrotag/web/log_download.py). `annotator_ids` (any case), `modes` (some of `standard`, `guided`, `practice`, `assessment`) and `recording_ids` (the visits that opened any of them, each with all its events) are lists, and `from` and `to` are days written `YYYY-MM-DD` on which the visit began, both included; what is left out is not narrowed. The zip holds `interaction_logs/annotator-<ID>/<YYYYMMDDTHHMMSS>_<mode>.jsonl` for each visit, its whole log as docs/interaction_logs.md describes it and as `electrotag web export` writes it, `interaction_logs/visits.tsv` (`visit_id`, `annotator_id`, `mode`, `context_id`, `started_at`, `closed_at`, `n_events`, `recordings`, separated by semicolons, and `file`) and a `README.txt` that records what was chosen. 400 `bad_request` for a choice that cannot be read (an unknown mode, a day not written `YYYY-MM-DD`, `from` after `to`); 422 `no_logs` when no visit matches; 413 `too_large` (with `size_bytes`) above 25,000,000 bytes. Every download is in the audit log (`logs_zip`, with what was chosen and the number of visits) |
+| `logs_zip` | `{"annotator_ids"?, "modes"?, "from"?, "to"?, "recording_ids"?}` | `{"file_name", "base64", "size_bytes", "visits", "events"}`: the visits' interaction logs as one zip, every one or those chosen (electrotag/web/log_download.py). `annotator_ids` (any case), `modes` (some of `standard`, `guided`, `practice`, `assessment` and `browse`; the visits of mode `browse`, experts looking for training recordings, are in the zip only when `modes` names them) and `recording_ids` (the visits that opened any of them, each with all its events) are lists, and `from` and `to` are days written `YYYY-MM-DD` on which the visit began, both included; what is left out is not narrowed. The zip holds `interaction_logs/annotator-<ID>/<YYYYMMDDTHHMMSS>_<mode>.jsonl` for each visit, its whole log as docs/interaction_logs.md describes it and as `electrotag web export` writes it, `interaction_logs/visits.tsv` (`visit_id`, `annotator_id`, `mode`, `context_id`, `started_at`, `closed_at`, `n_events`, `recordings`, separated by semicolons, and `file`) and a `README.txt` that records what was chosen. 400 `bad_request` for a choice that cannot be read (an unknown mode, a day not written `YYYY-MM-DD`, `from` after `to`); 422 `no_logs` when no visit matches; 413 `too_large` (with `size_bytes`) above 25,000,000 bytes. Every download is in the audit log (`logs_zip`, with what was chosen and the number of visits) |
 | `problems_list` | `{"state"?: "open" \| "resolved", "reason"?, "annotator_id"?, "recording_id"?}` | `{"problems": [ProblemReport], "counts": {"open", "resolved", "unusable"}, "reasons": {code: text}}`, newest first; `counts` are of every report, and `unusable` the assignments set aside now |
 | `problem_resolve` | `{"problem_id", "note"?}` | `{"problem": ProblemReport}`; 404 `unknown_problem`, 409 `already_resolved` |
 | `problem_return` | `{"problem_id", "note"?}` | `{"problem": ProblemReport}`: the recording goes back on the annotator's to-do list (the status `unusable` is undone) and the report is resolved as `returned`; the annotator sees the note. 409 `not_unusable` when the recording is not set aside |
@@ -1876,10 +1891,17 @@ opens any of its recordings in use from their own computer, checked against the 
 they see if it helps them, keeps a note of their own and rates the recording `yes`, `maybe` or `no` for training
 (`browse_save`). These marks, notes and ratings are the expert's alone. They are kept in records of their own
 (`browse_notes`, one per expert and recording), never as anyone's draft, saved attempt or derived version, so they
-never reach the completion register, the results, the results zip, `electrotag web export` or any analysis; the
-browser pauses the interaction log while the recording is open (its route `expert-browsing`), and saving them writes
-nothing to the audit log. Another expert never sees them, and the study team sees only the rating and the types of the
-marks with a request, never the note.
+never reach the completion register, the results, the results zip, `electrotag web export` or any analysis, and
+saving them writes nothing to the audit log. The browser pauses the person's visit while the recording is open (its
+route `expert-browsing`) and logs the recording in a visit of its own, of mode `browse` (`POST /visits` above), whose
+`recording_opened` has `segment` and `mode` `browse`; the person's visit gets `browsing_started` and
+`browsing_ended` (with `browse_visit_id`). `electrotag activity` and `logs_zip` leave the `browse` visits out unless
+asked for them. Another expert never sees the marks, and the study team sees only the rating and the types of the
+marks with a request, and the marks themselves on the EEG with `training_request_marks_get`, never the note.
+
+Once a recording is approved into a training set, an expert who marked it is offered those marks when they open it
+as their own work (`earlier_marks` in the answer of `POST /match`), and chooses with `browse_carry` to accept them
+as they are, edit them or start over. Every record kept since 16 November 2026 works as it is.
 
 The expert asks for recordings to be added to the training material with `training_request`, for one recording or
 many at once (`training_requests`, one record per expert and recording). The study team sees the requests in
@@ -1899,6 +1921,7 @@ Experts' operations (`POST /expert/{op}`, `et_expert`; each refuses a recording 
 | `browse_save` | `{"recording_id", "note"?, "rating"?: "yes" \| "maybe" \| "no" \| null, "annotations"?: [Annotation]}` | `{"recording_id", "mine": {…as above…}, "changed": bool}`: only the keys sent change; the same state again changes nothing. A note is at most 5000 characters; the marks are kept as sent, as a draft's are (at most 5000, each with its type and whole numbers of samples: 422 `invalid_annotations`; 413 `too_large` past about 600 kB). 400 `bad_request` for nothing to save or a rating that is none of these. Never audited | **save** |
 | `training_request` | `{"recording_ids": [1 to 500 recordings]}` | `{"requested": [recording IDs asked for now], "already": [those waiting or approved already], "requests": [Request]}`: each recording is checked before any is asked for; the caller's rating goes with the request. Audited when something was asked for | **save** |
 | `training_request_withdraw` | `{"recording_id"}` | `{"request": Request}`: takes back a request that waits for a decision. 404 `no_request`; 409 `decided` once the study team has decided on it | **save** |
+| `browse_carry` | `{"recording_id", "choice": "accept" \| "edit" \| "fresh"}` | `{"recording_id", "earlier_marks": {…as in /match…}, "changed": bool}`: what the caller chose to do with their marks on a recording now in a training set, kept with their notes (`carry`, with its history); the same choice again changes nothing. 400 `bad_request` for another choice; 409 `not_in_training` when the caller has no marks on it or it is in no training set | **save** |
 
 A Request is `{"request_id", "annotator_id", "recording_id", "file_name", "dataset_id", "status": "pending" | "approved" | "declined" | "withdrawn" | "removed", "rating", "requested_at", "set_id", "set_name", "decided_at", "decided_by", "reason"}`.
 
@@ -1909,6 +1932,7 @@ The study team's operations (`POST /admin/{op}`, `et_admin`; administrators only
 | `browse_access_list` | `{"dataset_id"?}` | `{"grants": [{"dataset_id", "dataset_name", "annotator_id", "display_name", "granted_at", "granted_by", "still_expert"}], "experts": [{"annotator_id", "display_name"}]}`: who may look through which dataset (one dataset's when it is given), and the accounts with the expert role | read |
 | `browse_access_set` | `{"dataset_id", "annotator_id", "access": bool}` | as `browse_access_list` for the dataset, with `"changed": bool`; the same choice again changes nothing. 404 `unknown_dataset`; 409 `not_expert` for an account without the expert role | **save** |
 | `training_requests_list` | `{"status"?}` | `{"requests": [Request with "dataset_name", "rating_now", "n_annotations", "labels"]], "counts": {status: n}, "sets": [{"set_id", "name"}]}`: every expert's requests, newest first, with the expert's rating now and the types of the marks they made while looking (never their note), and the reference sets to approve into | read |
+| `training_request_marks_get` | `{"request_id"}` | `{…Request, "dataset_name", "display_name", "manifest": Manifest, "annotations": [Annotation], "n_annotations", "labels", "rating_now", "marked_at"}`: what the browser needs to open the recording of a request from this computer and show the expert's marks on it, read only, before the request is decided; never the note. 404 `no_request`, or `unknown_recording` when the recording is no longer the study's | read |
 | `training_requests_decide` | `{"request_ids": [1 to 500], "decision": "approve" \| "decline", "set_id"?, "reason"?}` | `{"decided": n, …as training_requests_list…}`: approving needs `set_id`, a reference set (404 `no_reference_set`); a reason (at most 1000 characters) is shown to the expert. A request decided the same way already is left as it is. 404 `no_request`; 409 `withdrawn` for one the expert took back | **save** |
 | `training_waiting_list` | `{"set_id"}` | `{"set_id", "waiting": [{"recording_id", "file_name", "dataset_id", "requested_by": [IDs], "ratings": {ID: rating}, "approved_at", "approved_by", "registered"}]}`: the recordings approved into the set whose reference is not in it yet | read |
 | `training_waiting_remove` | `{"set_id", "recording_id"}` | `{"removed": bool, …as training_waiting_list…}`: their requests are marked `removed`, and the experts may ask again | **save** |

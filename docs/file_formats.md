@@ -295,7 +295,18 @@ dataset's `channels.tsv`, which are input and are recorded in the session file
 Each annotation's `confidence` is an integer from 1 to 5 or `null` (not
 rated), and its `note` is the annotator's note or `""`;
 `session.confidence` is the study's `annotation.confidence` setting when the
-annotations were made. Files of schema version 1.0.0 have none of these: their
+annotations were made.
+
+When some of the annotations were first made by an expert while looking for training recordings,
+and brought into their study work once the recording was approved into a training set, the session's
+context says so: `session.context.from_browsing` is `{"source": "browse_notes", "choice",
+"marked_at", "n_marked", "n_carried", "annotation_ids", "note"}`, where `choice` is what the expert
+chose when the recording opened (`accept`, `edit` or `fresh`, or null when the choice was not
+recorded), `marked_at` when the marks were last changed while looking, `n_marked` how many there were,
+and `n_carried` and `annotation_ids` those of them the saved version still holds, unchanged or edited.
+Those marks were made under other conditions than study work, so analyses of how people annotate
+should leave them out. The `_session.json` carries the same `context`. A save with no such annotation
+has no `from_browsing`. Files of schema version 1.0.0 have none of these: their
 annotations are read as having no confidence and no note, and the setting as
 not recorded.
 

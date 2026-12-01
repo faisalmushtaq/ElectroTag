@@ -652,7 +652,7 @@ class StudyService:
     def _answer(status: str, message: str, **fields: Any) -> dict[str, Any]:
         out = {"status": status, "message": message, "recording_id": None, "mode": None, "context_id": None,
                "manifest": None, "draft": None, "differences": [], "repeat": False, "revision": None, "saved": None,
-               "task": None}
+               "task": None, "earlier_marks": None}
         out.update(fields)
         return out
 
@@ -742,11 +742,15 @@ class StudyService:
                    "This file has the name, sampling rate, length and channels of " + chosen.recording_id
                    + " but is not byte for byte the study's copy. Continue only if you are sure it is the same "
                    "recording.")
+        # An expert's own marks from looking for training recordings, once the recording is in a training set: the
+        # browser asks whether to accept them, edit them or start over (electrotag/web/candidates.py).
+        earlier = (self.candidates.earlier_marks(user, chosen.recording_id)
+                   if chosen.mode == "standard" and not chosen.retest and user.is_expert else None)
         return self._answer(status, message, recording_id=chosen.recording_id, mode=chosen.mode,
                             context_id=chosen.context_id, manifest=self.public_manifest(chosen.manifest),
                             draft=(draft or {}).get("draft"), differences=differences,
                             repeat=chosen.repeat and not chosen.retest,
-                            task=self.tasks.item_task(chosen))
+                            task=self.tasks.item_task(chosen), earlier_marks=earlier)
 
     def public_manifest(self, m: dict[str, Any]) -> dict[str, Any]:
         return public_manifest(m, self.settings.display.scalings)
@@ -960,6 +964,11 @@ class StudyService:
             rule = next((r for r in self.settings.repeats.rules if r.rule_id == item.retest_rule), None)
             context["retest"] = {"number": item.retest, "rule_id": item.retest_rule,
                                  "interval_days": rule.interval_days if rule is not None else None}
+        if item.mode == "standard":
+            # marks first made while looking for training recordings, under other conditions (candidates.py)
+            carried = self.candidates.from_browsing(user, rid, [a.annotation_id for a in anns])
+            if carried is not None:
+                context["from_browsing"] = carried
         rs: ReferenceSet | None = None
         guided_summary = None
         if item.mode != "standard":

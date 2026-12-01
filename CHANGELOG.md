@@ -5,6 +5,20 @@ Each section below describes the changes in one version of ElectroTag;
 
 ## Unreleased
 
+The marks an expert makes while looking for training recordings are now kept for them once the
+recording is approved into a training set. When the expert opens that recording as their own work,
+ElectroTag asks once whether to accept those marks as they are (they are saved straight away, with
+the usual checks), edit them, or start over; the marks keep their identities, so the saved
+`_annotations.json` and `_session.json` record which annotations came from looking
+(`context.from_browsing`) and the activity analysis leaves them out of its timings. Looking at a
+recording for training is now logged in a visit of its own, of mode `browse`, which `electrotag
+activity`, the admin area's activity analysis and the interaction-log download leave out unless
+asked for them (`--browsing`, or the new tick box under Sessions); the person's own visit records only
+that they were looking. In Training, **See on the EEG** beside each request opens the recording from
+the administrator's computer with the expert's marks, read only, before the request is decided. All
+of this works on the marks, requests and decisions kept since 16 November 2026 as they are. On
+Firebase, deploy the functions and the application again to have it.
+
 The interaction logs no longer carry `"client": "web"`, which told the browser's
 logs apart from the desktop application's before it was retired. It is gone from
 each visit's header, from its `visit_started` event and from the visits listed in

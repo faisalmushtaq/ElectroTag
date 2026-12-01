@@ -46,7 +46,7 @@ test('the expert rates, filters and asks for recordings in plain words', () => {
   assert.deepEqual(askable(rows).rows.map((r) => r.recording_id), ['b', 'c']);
   assert.equal(askable(rows).label, 'Ask for 2 recordings to be added to training');
   assert.equal(askable([rows[0]]).label, 'Ask for the chosen recordings');
-  assert.equal(requestText(rows[3].request), 'Approved into Pilot set, awaiting annotation');
+  assert.equal(requestText(rows[3].request), 'Approved into Pilot set, awaiting annotation. When you annotate it as study work, you can start from your marks here.');
   assert.equal(requestText({ status: 'declined', reason: 'Too short' }), 'Declined: Too short. You can ask again.');
   assert.equal(requestText(null), '');
   assert.equal(marksText(0, {}), 'No marks');
@@ -79,12 +79,15 @@ test('requests are approved into a training set from a list that ends with a new
   assert.deepEqual(setChoices([]).map(([v]) => v), ['', NEW_SET]);
 });
 
-test('the section, the purpose and the route that keeps the view out of the interaction log', () => {
+test('the section, the purpose and the route that keeps the view out of the person\'s visit', () => {
   const s = EXPERT_SECTIONS.find((x) => x.key === 'browse');
   assert.ok(s && s.route === 'expert-browse' && EXPERT_ROUTE.test(s.route));
   assert.equal(typeof PURPOSES.browse, 'function');
   assert.ok(EXPERT_ROUTE.test(BROWSING_ROUTE) && !EXPERT_SECTIONS.some((x) => x.route === BROWSING_ROUTE), 'the view is no section of its own');
+  // the person's visit is paused on the route, and browse_pass.js logs the recording in a visit of mode browse
   assert.match(read('electrotag/web/static/js/app.js'), new RegExp(`route === '${BROWSING_ROUTE}'\\) this\\._pauseLog\\(null\\)`));
+  assert.match(read('electrotag/web/static/js/expert/browse_pass.js'), /openVisit\(\{ mode: 'browse'/);
+  assert.equal(typeof PURPOSES.requestMarks, 'function', 'the study team sees an expert\'s marks before deciding');
   assert.match(read('electrotag/web/static/js/annotate/workspace.js'), /const PART_KINDS = \[[^\]]*'browsing'\]/);
   assert.notEqual(browseKey({ kind: 'demo' }, 'E01', 'r1'), browseKey({ kind: 'demo' }, 'E02', 'r1'), 'each expert\'s marks are kept apart');
 });
