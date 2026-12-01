@@ -15,7 +15,7 @@ with a warning and cannot be given to anyone (assignments, tasks, hand-outs, tra
 programmes, or a dataset for experts to look through) until the study team finds it, under
 Recordings, Power-line frequency: choose the recordings' folder again so that the browser reads
 their eeg.json (checked against the fingerprints kept at registration), confirm the frequency it
-gives, or choose 50 Hz, 60 Hz or another frequency for some recordings or as a dataset's default. Recordings registered before this change are listed
+gives (all at once, or those ticked; Tick all ticks every recording listed), or choose 50 Hz, 60 Hz or another frequency for some recordings or as a dataset's default. Recordings registered before this change are listed
 there to be looked for, and a notice at the top of the admin area says so at each sign-in; what was
 given out before stays given, with the study's notch setting until the frequency is found. While
 the study fixes the notch filter off for everyone, nothing waits for the frequency.

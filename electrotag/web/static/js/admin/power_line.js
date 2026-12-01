@@ -21,6 +21,21 @@ export function typedHz(text) {
   return Number.isFinite(x) && x > 0 && x <= 1000 ? x : null;
 }
 
+/** The most recordings sent in one call (the study takes up to 5000): a large upload is sent in parts. */
+export const PART = 1000;
+
+/** `items` in parts of at most `n`. */
+export function inParts(items, n = PART) {
+  const out = [];
+  for (let i = 0; i < items.length; i += n) out.push(items.slice(i, i + n));
+  return out;
+}
+
+/** The items that confirm, as their eeg.json gives it, the frequency of every recording of `rows` waiting for it. */
+export function confirmItems(rows) {
+  return (rows || []).filter((r) => r.state === 'unconfirmed' && r.hz != null).map((r) => ({ scope: r.scope, recording_id: r.recording_id, hz: r.hz }));
+}
+
 /** A choice of 50 Hz, 60 Hz or another frequency typed in: {el, value(): number | null | undefined} (undefined: none chosen). */
 function frequencyChoice(first, label, log) {
   const sel = select([['', first], ...FREQUENCIES], '');
@@ -143,24 +158,45 @@ export function powerLineCard(section) {
   folderBtn.hidden = !CAN_CHOOSE_FOLDER;
   const filesBtn = actionButton('Choose their files…', { kind: CAN_CHOOSE_FOLDER ? '' : 'primary', working: 'Reading…', msg, log: 'power-line-check-files', onClick: () => check(false) });
 
+  /** Send `items` to power_line_set in parts (a large upload at once), then show the last answer; how many changed. */
+  const setInParts = async (items, doing) => {
+    let out = null;
+    let changed = 0;
+    const parts = inParts(items);
+    for (const [i, part] of parts.entries()) {
+      if (parts.length > 1) msg.show('info', `${doing}: part ${i + 1} of ${parts.length}…`);
+      out = await area.write('power_line_set', { items: part });
+      changed += (out.changed || []).length;
+    }
+    if (out) draw(out);
+    return changed;
+  };
   const hz = frequencyChoice('Choose…', 'Power-line frequency for the recordings ticked', 'power-line-hz');
   const setBtn = actionButton('Set it for the recordings ticked', { working: 'Saving…', msg, log: 'power-line-set', onClick: async () => {
     const rows = table ? table.selectedRows() : [];
-    if (!rows.length) throw new Error('Tick the recordings first.');
+    if (!rows.length) throw new Error('Tick the recordings first (Tick all ticks every recording listed).');
     const value = hz.value();
     if (value === undefined) throw new Error('Choose 50 Hz, 60 Hz or another frequency.');
-    const out = await area.write('power_line_set', { items: rows.map((r) => ({ scope: r.scope, recording_id: r.recording_id, hz: value })) });
-    draw(out);
-    msg.show('success', `The notch filter of ${plural(out.changed.length, 'recording')} is now at ${value} Hz.`);
+    const n = await setInParts(rows.map((r) => ({ scope: r.scope, recording_id: r.recording_id, hz: value })), 'Saving');
+    msg.show('success', `The notch filter of ${plural(n, 'recording')} is now at ${value} Hz.`);
   } });
-  // a frequency other than 50 or 60 Hz from the eeg.json, confirmed as it is
-  const confirmBtn = actionButton('Confirm the frequency their eeg.json gives', { working: 'Confirming…', msg, log: 'power-line-confirm', onClick: async () => {
-    const rows = (table ? table.selectedRows() : []).filter((r) => r.state === 'unconfirmed');
-    if (!rows.length) throw new Error('Tick recordings whose eeg.json gives a frequency to confirm.');
-    const out = await area.write('power_line_set', { items: rows.map((r) => ({ scope: r.scope, recording_id: r.recording_id, hz: r.hz })) });
-    draw(out);
-    msg.show('success', `Confirmed the frequency of ${plural(out.changed.length, 'recording')} as their eeg.json gives it.`);
+  // a frequency other than 50 or 60 Hz from the eeg.json, confirmed as it is: the recordings ticked, or all at once
+  const confirmBtn = actionButton('Confirm the ticked as their eeg.json gives', { working: 'Confirming…', msg, log: 'power-line-confirm', onClick: async () => {
+    const items = confirmItems(table ? table.selectedRows() : []);
+    if (!items.length) throw new Error('Tick recordings whose eeg.json gives a frequency to confirm, or choose Confirm all.');
+    const n = await setInParts(items, 'Confirming');
+    msg.show('success', `Confirmed the frequency of ${plural(n, 'recording')} as their eeg.json gives it.`);
   } });
+  const confirmAllBtn = actionButton('Confirm all', { kind: 'primary', working: 'Confirming…', msg, log: 'power-line-confirm-all', onClick: async () => {
+    const items = confirmItems((status && status.recordings) || []);
+    if (!items.length) throw new Error('No recording is waiting for its frequency to be confirmed.');
+    const n = await setInParts(items, 'Confirming');
+    msg.show('success', `Confirmed the frequency of ${plural(n, 'recording')} as their eeg.json gives it.`);
+  } });
+  const ticked = h('span.caption', { 'aria-live': 'polite', 'data-part': 'power-line-ticked' });
+  const tickAll = h('button.btn.small', { type: 'button', 'data-log': 'power-line-tick-all', onclick: () => table && table.selectWhere(() => true) }, 'Tick all');
+  const tickWaiting = h('button.btn.small', { type: 'button', 'data-log': 'power-line-tick-unconfirmed', onclick: () => table && table.selectWhere((r) => r.state === 'unconfirmed') }, 'Tick all to confirm');
+  const tickNone = h('button.btn.small', { type: 'button', 'data-log': 'power-line-tick-none', onclick: () => table && table.clearSelection() }, 'Untick all');
   const dataset = select([], '');
   dataset.setAttribute('aria-label', 'Dataset');
   dataset.dataset.log = 'power-line-dataset';
@@ -195,10 +231,18 @@ export function powerLineCard(section) {
       { title: 'Recording', sort: (r) => r.recording_id, render: (r) => h('span', {}, recordingName(r.recording_id, r.file_name), h('span.caption.block', {}, r.dataset_name || r.scope)) },
       { title: 'Power-line frequency', sort: (r) => r.state, render: (r) => h('span.caption', {}, stateText(r)) },
       { title: 'Given out', sort: (r) => r.assigned, render: (r) => h('span.caption', {}, givenText(r) || 'Not yet') },
-    ], s.recordings || [], { rowKey: (r) => `${r.scope}|${r.recording_id}`, selectable: true, sortable: true, pageSize: 25, empty: 'Nothing to do.' });
+    ], s.recordings || [], { rowKey: (r) => `${r.scope}|${r.recording_id}`, selectable: true, sortable: true, pageSize: 25, empty: 'Nothing to do.',
+      onSelect: (keys) => { ticked.textContent = keys.length ? `${plural(keys.length, 'recording')} ticked, on every page` : ''; } });
+    ticked.textContent = '';
+    const waiting = (s.counts && s.counts.unconfirmed) || 0;
+    confirmAllBtn.textContent = `Confirm all ${plural(waiting, 'frequency', 'frequencies')} as their eeg.json gives them`;
+    tickWaiting.hidden = !waiting;
     body.append(h('div.row.wrap.controls', {}, folderBtn, filesBtn),
       h('p.caption', {}, 'Choose the folder you registered the recordings from (the dataset folder): only their eeg.json files are read, and checked against those registered.'),
-      table, h('div.row.wrap.controls', {}, hz.el, setBtn, (s.counts && s.counts.unconfirmed) ? confirmBtn : null), defaults);
+      ...(waiting ? [h('div.row.wrap.controls', { 'data-part': 'power-line-confirm-all' }, confirmAllBtn,
+        h('span.caption', {}, `${plural(waiting, 'recording')} ${waiting === 1 ? 'gives' : 'give'} a frequency other than 50 or 60 Hz: confirm them all at once, or tick some below.`))] : []),
+      h('div.row.wrap.controls', {}, tickAll, tickWaiting, tickNone, ticked),
+      table, h('div.row.wrap.controls', {}, hz.el, setBtn, waiting ? confirmBtn : null), defaults);
   }
 
   return {

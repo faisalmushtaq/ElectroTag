@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 
 import { parsePowerLineHz, powerLineFromSidecar, powerLineWarning, usablePowerLineHz } from '../../electrotag/web/static/js/eeg/register.js';
 import { keptPath, matchRecording, readPowerLines } from '../../electrotag/web/static/js/admin/power_line_read.js';
-import { checkText, givenText, stateText, summaryText, typedHz } from '../../electrotag/web/static/js/admin/power_line.js';
+import { PART, checkText, confirmItems, givenText, inParts, stateText, summaryText, typedHz } from '../../electrotag/web/static/js/admin/power_line.js';
 import { sha256Blob } from '../../electrotag/web/static/js/eeg/sha256.js';
 
 /** A file as a folder chooser gives it, with its path below the folder chosen. */
@@ -114,4 +114,20 @@ test('the card says where each recording stands and what a check found', () => {
     [{ reason: 'not_in_folder' }, { reason: 'different_file' }]);
   assert.equal(out, 'Found the power-line frequency of 1 recording in their eeg.json. 1 recording has none there: choose it below. x changed. '
     + '1 recording is not in the folder chosen. 1 file in the folder is not the one registered (another size), so it was left alone.');
+});
+
+test('many frequencies are confirmed at once, sent in parts', () => {
+  const rows = [
+    { scope: 'study', recording_id: 'a.edf', state: 'unconfirmed', hz: 55 },
+    { scope: 'study', recording_id: 'b.edf', state: 'missing', hz: null },
+    { scope: 'set:x', recording_id: 'c.edf', state: 'unconfirmed', hz: 49.9 },
+    { scope: 'study', recording_id: 'd.edf', state: 'unchecked', hz: null },
+  ];
+  assert.deepEqual(confirmItems(rows), [{ scope: 'study', recording_id: 'a.edf', hz: 55 }, { scope: 'set:x', recording_id: 'c.edf', hz: 49.9 }],
+    'only those waiting for confirmation, each at the frequency its eeg.json gives');
+  assert.deepEqual(confirmItems(null), []);
+  const many = Array.from({ length: 2500 }, (_, i) => i);
+  assert.deepEqual(inParts(many).map((p) => p.length), [PART, PART, 500]);
+  assert.ok(PART <= 5000, 'within what the study takes in one call');
+  assert.deepEqual(inParts([]), []);
 });

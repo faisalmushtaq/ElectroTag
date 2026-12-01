@@ -561,9 +561,11 @@ a frequency.
 
 The Power-line frequency card at the top of Recordings lists the recordings without one, and those
 waiting for you to confirm theirs, and a notice at the top of the admin area says how many there
-are whenever you sign in. To confirm a frequency other than 50 or 60 Hz as the eeg.json gives it,
-tick the recordings and choose Confirm the frequency their eeg.json gives; the notch filter is then
-at that frequency, and the confirmation holds when the same recording is registered again with the
+are whenever you sign in. To confirm frequencies other than 50 or 60 Hz as the eeg.json gives them,
+choose Confirm all, which confirms every one waiting at once, or tick some recordings and choose
+Confirm the ticked as their eeg.json gives. Tick all, Tick all to confirm and Untick all, above the
+list, tick on every page, so that a large upload is dealt with in one step; the page sends it to the
+study in parts of 1000 recordings. The notch filter is then at each recording's own frequency, and the confirmation holds when the same recording is registered again with the
 same frequency. Otherwise, find the frequency in one of three ways. Choose their folder… (or Choose their files…) reads it from the
 recordings' own eeg.json: choose the folder you registered them from, and only the eeg.json files of
 the recordings listed are read, each checked against the fingerprint kept when the recording was
