@@ -49,6 +49,7 @@ const PARTS = Object.freeze({
   reopen: './annotate/reopen.js',
   myFiles: './views/my_files.js',
   guide: './guide/guide.js',
+  earlierMarks: './expert/earlier_marks.js',
 });
 
 const pending = new Map(); // name -> the promise of its module

@@ -3,8 +3,12 @@
 // own computer, checked against the study's copy as always, and the recording opens in the annotation view, editable.
 // Beside it are the expert's own rating (Yes, Maybe or No), a note of their own and Ask for it to be added to
 // training. The marks, the note and the rating are the expert's alone: they are kept with browse_save, never as a
-// draft or saved work, so they never reach the results, the exports or an analysis, and app.js does not record this
-// view in the interaction log (its route, BROWSING_ROUTE, pauses the log as the questionnaire does).
+// draft or saved work, so they never reach the results, the exports or an analysis. app.js pauses the person's visit
+// on this view's route (BROWSING_ROUTE), as for the questionnaire; the recording is logged in a visit of its own, of
+// mode browse (beginBrowseLog), which the analyses of the interaction logs leave out, and the person's visit says
+// only that they were looking (browsing_started, browsing_ended). Once the
+// recording is in a training set, the marks are offered back when the expert opens it as their own work
+// (offerEarlierMarks).
 //
 // The marks are sent a moment after each change and when the view is left; until the study has them they are kept in
 // this browser too (BrowseSession.localKey), and come back the next time the recording is opened here.
@@ -12,6 +16,7 @@
 import { h, clear } from '../ui/dom.js';
 import { choose, inform } from '../ui/dialog.js';
 import { local, debounce } from '../util.js';
+import { logger } from '../log/logger.js';
 import { AnnotationSession } from '../annotate/session.js';
 import { Workspace } from '../annotate/workspace.js';
 import { MAX_NOTE, RATINGS, STATUS_WORDS, canAsk, requestText } from './browse_model.js';
@@ -123,7 +128,8 @@ export class BrowsePass {
     this.el = h('section.review.card.browse-pass', { 'aria-label': 'Looking for training recordings' },
       h('h2', {}, 'Looking for training recordings'),
       h('p.caption', {}, `${t.dataset_name || t.dataset_id}. Mark what you see if it helps you decide. Your marks, your note and your rating are yours alone: `
-        + 'they are never saved as study work, never exported and never analysed, and this view is not recorded in the interaction log.'),
+        + 'they are never saved as study work, never exported and never analysed. What you do here is logged apart from study work and left out of the analyses of how people annotate. '
+        + 'If the recording is added to a training set, you can start from these marks when you annotate it.'),
       h('h3', {}, 'Good for training?'), this.ratingEl,
       h('h3', {}, 'Your note'), this.noteEl,
       this.statusEl,
@@ -235,6 +241,81 @@ export class BrowsePass {
   }
 }
 
+/**
+ * Set the person's visit aside, its events sent first, so that another visit is logged meanwhile: nothing more of
+ * it is logged until resumeLog, which carries on with it on its own clock. If the page closes meanwhile, it is
+ * closed too, as the logger closes the visit it is logging.
+ */
+export async function suspendLog(lg = logger) {
+  await lg.flush();
+  const state = { backend: lg.backend, visitId: lg.visitId, t0: lg.t0, enabled: lg.enabled, pointerHz: lg.pointerHz,
+    idleAfterS: lg.idleAfterS, context: lg.context };
+  lg.enabled = false;
+  lg._timers.forEach(clearInterval);
+  lg._timers = [];
+  lg.visitId = null;
+  lg.context = {};
+  state.onPageHide = () => {
+    try { if (state.visitId) state.backend.closeVisit(state.visitId, 'page_closed', { keepalive: true }); } catch { /* best effort */ }
+  };
+  if (typeof window !== 'undefined') window.addEventListener('pagehide', state.onPageHide);
+  return state;
+}
+
+/** Carry on with a visit set aside by suspendLog (its `t` goes on from where it was). */
+export function resumeLog(state, lg = logger) {
+  if (!state) return;
+  if (typeof window !== 'undefined' && state.onPageHide) window.removeEventListener('pagehide', state.onPageHide);
+  Object.assign(lg, { backend: state.backend, visitId: state.visitId, t0: state.t0, enabled: state.enabled, pointerHz: state.pointerHz,
+    idleAfterS: state.idleAfterS, context: state.context || {}, _idle: false, _lastInput: performance.now() });
+  lg._timers.forEach(clearInterval);
+  lg._timers = state.visitId && state.backend ? [
+    setInterval(() => lg.flush(), state.backend.eventFlushMs || 4000),
+    setInterval(() => lg._checkIdle(), 1000),
+  ] : [];
+}
+
+/**
+ * Log looking at a recording in a visit of its own (mode browse, docs/interaction_logs.md), so that it is never
+ * taken for study work: the person's visit says browsing_started and is set aside, with its own clock, until
+ * endBrowseLog. When the study keeps no log, or the visit cannot be opened, nothing of the browsing is logged.
+ */
+export async function beginBrowseLog(app, recordingId) {
+  if (!app.visitId || !logger.visitId) return null;
+  markVisit('browsing_started', { recording_id: recordingId });
+  const main = await suspendLog();
+  const log = { main, visitId: null };
+  try {
+    const visit = await app.backend.openVisit({ mode: 'browse',
+      client: { app: 'web', backend: app.backend.kind, user_agent: navigator.userAgent,
+        screen: { width: screen.width, height: screen.height, pixel_ratio: window.devicePixelRatio || 1 },
+        window: { width: window.innerWidth, height: window.innerHeight } } });
+    if (visit && visit.visit_id) {
+      logger.begin({ backend: app.backend, visitId: visit.visit_id, logging: visit.logging || (app.me.study || {}).logging });
+      log.visitId = visit.visit_id;
+      if (!app.backend.writesVisitStart) logger.event('visit_started', { mode: 'browse', backend: app.backend.kind, annotator_id: app.me.annotator_id });
+    }
+  } catch { /* looking goes on without a log: nothing of it reaches the person's visit */ }
+  return log;
+}
+
+/** Close the visit of beginBrowseLog and carry on with the person's own (browsing_ended names the visit closed). */
+export async function endBrowseLog(log, reason = 'browsing_left') {
+  if (!log || log.ended) return;
+  log.ended = true;
+  if (log.visitId) await logger.end(reason);
+  resumeLog(log.main);
+  markVisit('browsing_ended', { browse_visit_id: log.visitId });
+}
+
+/** An event in the person's visit while the route pauses it (app.js, _pauseLog): it stays paused afterwards. */
+function markVisit(type, fields) {
+  const was = logger.enabled;
+  logger.enabled = Boolean(logger.visitId);
+  logger.event(type, fields);
+  logger.enabled = was;
+}
+
 /** Open a recording to look at for training, once the file is checked against the study's copy (purpose browse). */
 export async function openBrowse(app, { recording, fp, view, target }) {
   const t = target;
@@ -252,15 +333,20 @@ export async function openBrowse(app, { recording, fp, view, target }) {
   if (kept) session.store.reset(kept.annotations.filter((a) => app.catalogue.has(a.label))); // sent with the first save
   if (app.ws) app.ws.destroy();
   const back = view.purpose.back || { route: 'expert-browse', params: null };
+  let log = null;
   const leave = async (ws) => {
+    logger.event('browsing_closed', { recording_id: t.recording_id, n_annotations: ws.store.size });
     ws.destroy();
     if (app.ws === ws) app.ws = null;
+    await endBrowseLog(log);
     await app.showExpert(back.route || 'expert-browse', back.params || null);
   };
   const ws = new Workspace(app, session, { kind: 'browsing', onLeave: leave });
   app.ws = ws;
   app._render(ws.el, BROWSING_ROUTE);
+  log = await beginBrowseLog(app, t.recording_id); // before the view is mounted, so none of it reaches the person's visit
   ws.mount(app.content);
+  ws.logOpened({ recording_id: t.recording_id, segment: 'browse', mode: 'browse', dataset_id: t.dataset_id });
   const pass = new BrowsePass(ws, { target: t, backend: app.backend });
   if (kept) {
     ws.say('Your marks from last time, kept in this browser, are back: they are being saved now.');
