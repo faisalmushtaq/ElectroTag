@@ -15,6 +15,7 @@ import { recordingsCard } from './home_list.js';
 import { loadPart, partNow } from '../lazy.js';
 import { localDraft } from '../annotate/local_drafts.js';
 import { todayKey } from '../annotate/clock.js';
+import { noteContext } from '../log/context.js';
 import { percentText } from '../viewer/coverage.js';
 import { MIN_FOR_ESTIMATE, progressSummary, roundEstimate, spanText, todayText } from './progress.js';
 
@@ -197,6 +198,10 @@ export async function questionnaireDue(app) {
   try {
     const me = await app.backend.me();
     if (me && me.questionnaire && app.me) app.me.questionnaire = me.questionnaire;
+    if (me && app.me && 'programme' in me) { // enrolled or moved while away from My recordings: the log says so
+      app.me.programme = me.programme;
+      noteContext(app);
+    }
   } catch {
     // My recordings works without it; the study still waits for the answers before any work opens
   }

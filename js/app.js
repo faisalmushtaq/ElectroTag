@@ -246,18 +246,21 @@ export class App {
     const assignments = this.loadAssignments(); // read while the visit opens
     assignments.catch(() => {});
     try {
+      // in the programme while it is unfinished; later changes: log/context.js
+      const programme = this.inTraining();
       const visit = await this.backend.openVisit({
         client: { app: 'web', backend: this.backend.kind, user_agent: navigator.userAgent,
           screen: { width: screen.width, height: screen.height, pixel_ratio: window.devicePixelRatio || 1 },
           window: { width: window.innerWidth, height: window.innerHeight } },
-        programme: Boolean(this.me.programme),
+        programme,
       });
       this.visitId = visit.visit_id;
+      this.logContext = { programme, reference_set: programme ? this.me.programme.set_id : '' };
       logger.begin({ backend: this.backend, visitId: visit.visit_id, logging: visit.logging || this.me.study.logging });
       // A study server and Firebase write the visit's first event themselves (docs/api.md).
       if (!this.backend.writesVisitStart) {
-        logger.event('visit_started', { mode: this.me.programme ? 'training' : 'standard', programme: Boolean(this.me.programme),
-          reference_set: this.me.programme ? this.me.programme.set_id : '', backend: this.backend.kind, annotator_id: this.me.annotator_id });
+        logger.event('visit_started', { mode: programme ? 'training' : 'standard', ...this.logContext,
+          backend: this.backend.kind, annotator_id: this.me.annotator_id });
       }
     } catch {
       this.visitId = null; // annotating still works without the log
@@ -680,7 +683,8 @@ export class App {
       return;
     }
     if (this.me && this.me.programme) this.me.programme.complete = !data.next;
-    await this._withParts(['training'], 'training', ({ trainingPath }) => {
+    await this._withParts(['training'], 'training', ({ trainingPath, noteContext }) => {
+      noteContext(this, data);
       logger.event('training_path_opened', { reference_set: data.set_id, stages: data.stages.map((s) => ({ key: s.key, status: s.status, done: s.done, total: s.total })),
         next_stage: data.next ? data.next.stage : null, next_recording: data.next ? data.next.recording_id : null, message });
       this._fromTraining = true;
