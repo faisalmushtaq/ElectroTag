@@ -50,12 +50,18 @@ function filesHolding(dir, text) {
 const LOG_DIR = (t) => path.join(t.study.dir, 'study', 'Annotated_Events', 'interaction_logs', 'annotator-E01');
 const isBrowse = (f) => f.endsWith('_browse.jsonl');
 
-/** How often the recording appears in E01's interaction logs: those of study work, or (browse) those of looking. */
+/**
+ * How often the recording appears in E01's interaction logs: those of study work, or (browse) those of looking. The
+ * study work's browsing_started, which names the recording looked at, is the only line of looking it holds, and is
+ * not counted.
+ */
 function inLogs(t, rid, { browse = false } = {}) {
   const dir = LOG_DIR(t);
   if (!fs.existsSync(dir)) return 0;
   return fs.readdirSync(dir).filter((f) => isBrowse(f) === browse)
-    .reduce((n, f) => n + fs.readFileSync(path.join(dir, f), 'utf8').split(rid).length - 1, 0);
+    .flatMap((f) => fs.readFileSync(path.join(dir, f), 'utf8').split('\n'))
+    .filter((line) => browse || !line.includes('"type":"browsing_started"'))
+    .reduce((n, line) => n + line.split(rid).length - 1, 0);
 }
 
 /** The events of E01's logs of study work (not looking), as objects. */
