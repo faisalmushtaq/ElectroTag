@@ -166,9 +166,13 @@ export class Workspace {
     const fl = study.filters || {};
     const saved = fl.locked ? null : local.get(`electrotag.filters|${study.study_id || ''}`, null);
     const f = saved || fl;
+    // The notch filter is at the recording's own power-line frequency when the study knows it (its eeg.json, or the
+    // study team's choice: electrotag/web/power_line.py); the study's setting otherwise. Whether it is on, and its
+    // harmonics, follow the study's setting and what this browser remembers.
+    const fileHz = s.manifest && [50, 60].includes(s.manifest.power_line_hz) ? s.manifest.power_line_hz : null;
     s.filters = {
       highpassHz: f.highpass_enabled === false ? null : (f.highpass_hz || 1.0),
-      notchHz: f.notch_enabled === false ? null : (f.notch_hz || 50.0),
+      notchHz: f.notch_enabled === false ? null : (fileHz || f.notch_hz || 50.0),
       notchHarmonics: Boolean(f.notch_harmonics),
     };
     this.filtersLocked = Boolean(fl.locked);

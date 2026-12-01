@@ -5,6 +5,19 @@ Each section below describes the changes in one version of ElectroTag;
 
 ## Unreleased
 
+Each recording's notch filter is now set at its own power-line (mains) frequency, read from its
+BIDS eeg.json (`PowerLineFrequency`) when it is registered, so a study can hold recordings made
+with 50 Hz and 60 Hz mains side by side; the study's notch setting still decides whether the notch
+is on and applies to recordings whose frequency is not known. A recording without a usable frequency
+is registered with a warning and cannot be given to anyone (assignments, tasks, hand-outs, training
+programmes, or a dataset for experts to look through) until the study team finds it, under
+Recordings, Power-line frequency: choose the recordings' folder again so that the browser reads
+their eeg.json (checked against the fingerprints kept at registration), or choose 50 or 60 Hz for
+some recordings or as a dataset's default. Recordings registered before this change are listed
+there to be looked for, and a notice at the top of the admin area says so at each sign-in; what was
+given out before stays given, with the study's notch setting until the frequency is found. On
+Firebase, deploy the functions and the application again.
+
 The marks an expert makes while looking for training recordings are now kept for them once the
 recording is approved into a training set. When the expert opens that recording as their own work,
 ElectroTag asks once whether to accept those marks as they are (they are saved straight away, with

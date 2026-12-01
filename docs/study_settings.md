@@ -207,7 +207,11 @@ memory-mapped file rather than in memory.
 
 The defaults are a 1 Hz high-pass and a 50 Hz notch filter, both zero-phase FIR
 filters with MNE's default design; annotators may switch the notch to 60 Hz
-for recordings made with 60 Hz mains. For a reliability study all annotators
+for recordings made with 60 Hz mains. A recording whose BIDS eeg.json gives its
+`PowerLineFrequency` (50 or 60 Hz), or whose frequency the study team chose in
+the admin area ([the admin area](admin_area.md), "Power-line frequency"), opens
+with the notch at that frequency instead of `notch_hz`; `notch_enabled` and
+`notch_harmonics` still apply to it. For a reliability study all annotators
 should see the same filtered signal, so the filters can be fixed with
 `"filters": {"locked": true}` together with the values wanted
 (`highpass_enabled`, `highpass_hz`, `notch_enabled`, `notch_hz`,

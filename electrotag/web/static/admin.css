@@ -51,6 +51,9 @@
 .admin-body { padding: 24px 32px 64px 16px; min-width: 0; }
 .admin-main { min-width: 0; }
 .admin-demo-note { margin-bottom: 24px; }
+/* recordings without a power-line frequency (js/admin/power_line.js): above every section until it is found */
+.admin-power-line-note { margin-bottom: 24px; }
+.admin-power-line-note[hidden] { display: none; }
 
 .admin-section { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
 .admin-section .card + .card { margin-top: 0; }

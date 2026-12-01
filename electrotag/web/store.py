@@ -469,7 +469,9 @@ class Store(ABC):
     def manifest_heads(self, scope: str = "study") -> list[dict[str, Any]]:
         """Light rows of the manifests of ``scope``, without reading their channels and events where the store
         can: ``recording_id``, ``file_name``, ``format``, ``dataset_id`` ("" for the default dataset),
-        ``retired``, ``registered_at``, ``sfreq``, ``n_samples``, ``n_channels``, ``size_bytes``."""
+        ``retired``, ``registered_at``, ``sfreq``, ``n_samples``, ``n_channels``, ``size_bytes``, ``power_line``
+        (``known``, ``missing`` or ``unchecked``, :func:`electrotag.web.manifest.power_line_state`),
+        ``power_line_hz`` and ``power_line_legacy``."""
         from electrotag.web.manifest import manifest_head
 
         return [manifest_head(m) for m in self.manifests() if m.get("scope") == scope]

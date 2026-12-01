@@ -37,6 +37,7 @@ def _manifest(rid: str, dataset_id: str = "", n: int = 1) -> dict:
     return {"schema": SCHEMA, "schema_version": SCHEMA_VERSION, "recording_id": rid, "scope": "study",
             "file_name": rid.rsplit("/", 1)[-1], "format": "EDF", "relative_path": rid,
             "files": {"stem": rid.rsplit("/", 1)[-1].rsplit(".", 1)[0], "path": rid},
+            "power_line": {"hz": 50, "source": "eeg_json", "value": None},
             "timing": {"sfreq": 250.0, "n_samples": 250 * 60}, "ch_names": ["Fp1", "Fp2", "Cz"],
             "hidden_channels": [], "channel_types": {}, "original_events": events_to_dict(ev),
             "fingerprint": {FINGERPRINT_ROLE: {"sha256": f"{n:064x}", "size": 1000 + n}},

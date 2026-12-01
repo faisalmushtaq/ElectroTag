@@ -31,6 +31,7 @@ export const PERSON = Object.freeze({
 /** Why a recording, or a part of one, got no task (electrotag/web/tasks.py SKIP_REASONS), in plain words. */
 export const SKIPPED = Object.freeze({
   retired: 'The recording is retired.',
+  power_line_unknown: 'Its power-line frequency, which sets its notch filter, is not known yet: find it in Recordings, Power-line frequency.',
   has_task: 'It already has an open task.',
   too_few_annotators: 'Too few of the chosen annotators are free for it (nobody holds two parts of one recording).',
   window_outside: 'The part lies beyond the end of the recording.',

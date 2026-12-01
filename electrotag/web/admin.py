@@ -30,7 +30,8 @@ from electrotag.web import audit
 from electrotag.web.datasets import DEFAULT_DATASET_ID
 from electrotag.web.errors import ApiError
 from electrotag.web.manifest import (
-    SCOPE_STUDY, dataset_of, fingerprint_of, manifest_info, positions_source, prefix_manifest, set_scope,
+    SCOPE_STUDY, dataset_of, fingerprint_of, manifest_info, positions_source, power_line_hz, power_line_state,
+    prefix_manifest, set_scope,
 )
 from electrotag.web.store import (
     KNOWN_ROLES, MODES, RESERVED_IDS, RESERVED_ROLES, ROLES, STATUSES, AccountProblem, StoreError, User, attempt_of,
@@ -130,6 +131,12 @@ from electrotag.web.candidates import WRITES as CANDIDATE_WRITES  # noqa: E402
 
 READ_ONLY += CANDIDATE_READS
 OPERATIONS += CANDIDATE_READS + CANDIDATE_WRITES
+# Each recording's power-line frequency, which sets its notch filter (electrotag/web/power_line.py).
+from electrotag.web.power_line import READS as POWER_LINE_READS  # noqa: E402
+from electrotag.web.power_line import WRITES as POWER_LINE_WRITES  # noqa: E402
+
+READ_ONLY += POWER_LINE_READS
+OPERATIONS += POWER_LINE_READS + POWER_LINE_WRITES
 # The probability maps of several raters' marks (electrotag/web/probability.py), for administrators only.
 from electrotag.web.probability import READS as PROBABILITY_READS  # noqa: E402
 
@@ -643,7 +650,8 @@ class Admin:
                 "dataset_id": (reg.get("dataset_id") or DEFAULT_DATASET_ID) if m["scope"] == SCOPE_STUDY else None,
                 "assigned": assigned.get(key, 0), "done": done.get(key, 0), "warnings": list(m.get("warnings", [])),
                 "warnings_dismissed": warnings_dismissed(m),
-                "electrode_positions": positions_source(m)}
+                "electrode_positions": positions_source(m),
+                "power_line": power_line_state(m), "power_line_hz": power_line_hz(m)}
 
     def set_record(self, rs: ReferenceSet) -> dict[str, Any]:
         from electrotag.training.guided import Tolerance
@@ -1008,6 +1016,12 @@ class Admin:
                                "not_in_set")
         skipped = [r for r in wanted if r in retired]
         wanted = [r for r in wanted if r not in retired]
+        # Given to no one until its power-line frequency is known (electrotag/web/power_line.py): "all" leaves those
+        # out, a list naming one is refused.
+        unknown = self.service.power_line.unknown(registered[r] for r in wanted)
+        if unknown and body.get("all") is not True:
+            raise self.service.power_line.error(unknown, "be given to anyone")
+        wanted = [r for r in wanted if r not in set(unknown)]
         added = 0
         for aid in aids:
             added += self.store.assign(aid, wanted, mode=mode, context_id=ctx) if wanted else 0
@@ -1015,8 +1029,8 @@ class Admin:
         where = MODE_WORDS.get(mode, mode) if mode == "standard" else f"{MODE_WORDS.get(mode, mode)}, {ctx}"
         self._audit(user, "assign", f"Assigned {audit.count(len(wanted), 'recording')} to {', '.join(aids)} "
                     f"({where}): {added} new", annotator_ids=aids, recording_ids=wanted, mode=mode, context_id=ctx,
-                    added=added, already=already, retired=skipped)
-        return {"added": added, "already": already, "retired": len(skipped)}
+                    added=added, already=already, retired=skipped, power_line_unknown=unknown[:500])
+        return {"added": added, "already": already, "retired": len(skipped), "power_line_unknown": len(unknown)}
 
     def op_unassign(self, user: User, body: dict[str, Any]) -> dict[str, Any]:
         aid = _aid(body.get("annotator_id"))
@@ -1044,6 +1058,10 @@ class Admin:
             rs = self._set(set_id)
             self._allowed(rs, aid)
             set_id = rs.set_id
+            scope = self._set_scope(rs)
+            self.service.power_line.require_known(
+                [m for m in (self.store.manifest(scope, r) for r in rs.recordings) if m is not None],
+                f"be given as the training programme {set_id}")
         self.store.enrol(aid, set_id or None)
         self._audit(user, "programme_set", f"{aid} " + (f"takes the training programme {set_id}" if set_id else
                                                        "no longer takes a training programme"),
@@ -1136,6 +1154,7 @@ class Admin:
                 m["registration"]["warnings_dismissed"] = old_reg["warnings_dismissed"]
             if scope == SCOPE_STUDY and dataset_id != DEFAULT_DATASET_ID:
                 m["registration"]["dataset_id"] = dataset_id
+            m = self.service.power_line.on_register(m, user, old)  # the dataset's default, or what was chosen before
             self.store.add_manifest(m)
             (replaced if old is not None else added).append(rid)
         if added or replaced:
@@ -2056,6 +2075,19 @@ def _candidate_op(name: str) -> Any:
 
 for _name in CANDIDATE_READS + CANDIDATE_WRITES:
     setattr(Admin, f"op_{_name}", _candidate_op(_name))
+
+
+def _power_line_op(name: str) -> Any:
+    def op(self: Admin, user: User, body: dict[str, Any]) -> dict[str, Any]:
+        return getattr(self.service.power_line, f"op_{name}")(user, body)
+
+    op.__name__ = f"op_{name}"
+    op.__doc__ = f"``{name}``: :meth:`electrotag.web.power_line.PowerLine.op_{name}`."
+    return op
+
+
+for _name in POWER_LINE_READS + POWER_LINE_WRITES:
+    setattr(Admin, f"op_{_name}", _power_line_op(_name))
 for _name in DATASET_READS + DATASET_WRITES:
     setattr(Admin, f"op_{_name}", _dataset_op(_name))
 for _name in TRACKING_READS:

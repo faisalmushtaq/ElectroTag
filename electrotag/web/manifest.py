@@ -208,6 +208,7 @@ def build_manifest(loaded: Any, *, scope: str = SCOPE_STUDY) -> dict[str, Any]:
         "discontinuity_samples": [int(s) for s in loaded.discontinuity_samples],
         "warnings": warnings,
         "notes": list(loaded.notes),
+        "power_line": loaded.power_line,
     }
 
 
@@ -267,7 +268,31 @@ def public_manifest(m: dict[str, Any], study_scalings: dict[str, float] | None =
         "fingerprint": {"algorithm": "sha256", "role": FINGERPRINT_ROLE, "hex": fp.get("sha256", ""),
                         "size_bytes": int(fp.get("size", 0) or 0)},
         **({"electrode_positions": copy.deepcopy(m["electrode_positions"])} if positions_source(m) != "unset" else {}),
+        "power_line_hz": power_line_hz(m),
     }
+
+
+def power_line_hz(m: dict[str, Any]) -> int | None:
+    """The recording's power-line frequency (50 or 60 Hz) for its notch filter, or None while it is not known: from
+    its eeg.json, or chosen by the study team (electrotag/web/power_line.py)."""
+    pl = m.get("power_line")
+    hz = pl.get("hz") if isinstance(pl, dict) else None
+    return hz if hz in (50, 60) and not isinstance(hz, bool) else None
+
+
+def power_line_legacy(m: dict[str, Any]) -> bool:
+    """True for a recording registered before ElectroTag read the power-line frequency (1 December 2026), checked
+    since or not: what was given to people before then stays theirs while its frequency is found."""
+    pl = m.get("power_line")
+    return not isinstance(pl, dict) or bool(pl.get("legacy"))
+
+
+def power_line_state(m: dict[str, Any]) -> str:
+    """``known`` (50 or 60 Hz), ``missing`` (its eeg.json gave none the notch filter can use, and no one has chosen
+    one) or ``unchecked`` (registered before ElectroTag read it, 1 December 2026)."""
+    if power_line_hz(m) is not None:
+        return "known"
+    return "missing" if isinstance(m.get("power_line"), dict) else "unchecked"
 
 
 def fingerprint_of(m: dict[str, Any]) -> tuple[str, int]:
@@ -476,7 +501,9 @@ def manifest_head(m: dict[str, Any]) -> dict[str, Any]:
             "dataset_id": dataset_of(m), "retired": bool(reg.get("retired", False)),
             "registered_at": reg.get("registered_at") or m.get("created_at", ""),
             "sfreq": float(t.get("sfreq") or 0.0), "n_samples": int(t.get("n_samples") or 0),
-            "n_channels": len(m.get("ch_names") or []), "size_bytes": size}
+            "n_channels": len(m.get("ch_names") or []), "size_bytes": size,
+            "power_line": power_line_state(m), "power_line_hz": power_line_hz(m),
+            "power_line_legacy": power_line_legacy(m)}
 
 
 def opened_at(started_at: str, opened_t: Any) -> str:

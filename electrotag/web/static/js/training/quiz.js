@@ -146,11 +146,13 @@ async function openRecordingFiles(files, options) {
   return (await loadPart('readers')).openRecording(files, options);
 }
 
-function studyFilters(me) {
+/** The study's filters, the notch at the recording's own power-line frequency when its manifest gives it. */
+function studyFilters(me, manifest = null) {
   const f = (me && me.study && me.study.filters) || {};
+  const fileHz = manifest && [50, 60].includes(manifest.power_line_hz) ? manifest.power_line_hz : null;
   return {
     highpassHz: f.highpass_enabled === false ? null : (f.highpass_hz || 1.0),
-    notchHz: f.notch_enabled === false ? null : (f.notch_hz || 50.0),
+    notchHz: f.notch_enabled === false ? null : (fileHz || f.notch_hz || 50.0),
     notchHarmonics: Boolean(f.notch_harmonics),
   };
 }
@@ -420,7 +422,7 @@ export class QuizView {
     this._step(rid, `Reading ${name}…`);
     let rec = recording;
     try {
-      if (!rec) rec = await openRecordingFiles(files, { fileName: name, filters: studyFilters(this.app.me) });
+      if (!rec) rec = await openRecordingFiles(files, { fileName: name, filters: studyFilters(this.app.me, manifest) });
       const fp = await rec.fingerprint((f) => this._step(rid, `Checking ${name} (its fingerprint) ${Math.round(f * 100)}%`));
       const want = manifest.fingerprint || {};
       const same = fp.hex === String(want.hex || '').toLowerCase() && (!want.size_bytes || fp.sizeBytes === want.size_bytes);
@@ -485,7 +487,7 @@ export class QuizView {
       has: (label) => base.has(label), get: (label) => base.get(label),
     };
     this.viewer = new EegViewer(host, {
-      recording: seg, channels: o.channels, scalings, events: [], gaps, catalogue, filters: studyFilters(this.app.me),
+      recording: seg, channels: o.channels, scalings, events: [], gaps, catalogue, filters: studyFilters(this.app.me, o.manifest),
       view: { duration_s: seg.durationS, n_channels: o.channels.length },
     });
     this.viewer.setView({ startS: 0, durationS: seg.durationS, nChannels: o.channels.length, firstChannel: 0 }, 'quiz');

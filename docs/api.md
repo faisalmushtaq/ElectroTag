@@ -51,6 +51,7 @@ allowed for the allowed origins.
 - [Administration](#administration)
   - [Shapes](#shapes)
   - [Operations](#operations)
+  - [Power-line frequency](#power-line-frequency)
   - [Before the study starts](#before-the-study-starts)
   - [Datasets, collections, groups and hand-outs](#datasets-collections-groups-and-hand-outs)
   - [The short-segment quiz (annotators)](#the-short-segment-quiz-annotators)
@@ -98,6 +99,10 @@ Manifest = {                          // what the browser needs to show a regist
       // added: "file" (map positions: x to the right, y to the front, the ring through Fpz, T7, Oz and T8
       // at radius 1), "standard" (the 10-20 names' positions) or "none" (no map); left out when no choice
       // was made, and the browser then places them as the channel chooser does
+  "power_line_hz": 50 | 60 | null
+      // the recording's power-line frequency, at which the browser sets its notch filter (whether the notch is on,
+      // and its harmonics, follow the study's filters); null while the study does not know it, and the browser
+      // then uses the study's notch_hz ("Power-line frequency" under Administration)
 }
 
 Draft = {"annotations": [Annotation], "bad_channels": ["T7"], "view": {"start_s": 12.0, "duration_s": 10.0, "first_channel": 0,
@@ -942,7 +947,8 @@ RecordingRecord = {"scope": "study" | "set:<set_id>", "recording_id": "sub-001/e
               "sha256", "registered_at", "registered_by", "registered_via": "browser" | "command",
               "notes": "", "retired": false, "assigned": 3, "done": 1, "warnings": ["…"],
               "warnings_dismissed": null | {"by", "at"},
-              "electrode_positions": "file" | "standard" | "none" | "unset"}   // as chosen when it was added
+              "electrode_positions": "file" | "standard" | "none" | "unset",   // as chosen when it was added
+              "power_line": "known" | "missing" | "unchecked", "power_line_hz": 50 | 60 | null}
 Withdrawal = {"withdrawal_id", "annotator_id", "recording_id", "mode": "standard", "context_id": "",
               "then": "todo" | "unassign", "withdrawn_at", "withdrawn_by",
               "downloaded_before": null | "<time of the download of the whole results after it was saved>",
@@ -988,7 +994,7 @@ study's own recordings have `"self_contained": false` and `"scope": "study"`.
 | `user_invite_revoke` | `{"annotator_id"}` | `{"invitation": UserRecord.invitation}`: the open invitation stops working at once; 409 `no_invitation` when there is none |
 | `user_remove` | `{"annotator_id"}` | `{}`: the account leaves the study with its assignments, programme, drafts and guided progress; its results and logs stay; not oneself (409 `self`). On Firebase the study is taken out of the person's claims, and a Firebase user who takes part in no other study is deleted |
 | `assignments_list` | `{"annotator_id"?}` | `{"items": [{"annotator_id", "recording_id", "mode", "context_id", "status", "attempts", "last_activity", "elapsed_s", "n_annotations", "saved_at", "source", "task_id", "handout_id"}]}` (what each person is given, the training programme's recordings included). `source` says how: `programme` for a recording of their training programme, `assignment` for one assigned to them, with `task_id` when a task gave it and `handout_id` when a hand-out gave it or was linked to it later (each null otherwise; both for a hand-out shared out as tasks). `attempts` counts the saves (a revision is another attempt); `elapsed_s` is the time of every saved attempt together, or of the draft while the work is in progress; `n_annotations` and `saved_at` are those of the latest saved attempt by its number (null before one) |
-| `assign` | `{"annotator_ids": [..], "recording_ids": [..] \| "all": true, "mode"?: "standard", "context_id"?}` | `{"added", "already", "retired"}`: retired recordings are skipped and counted in `retired`. 404 `unknown_user`, 404 `unknown_recording` (not registered in the scope of that mode and set), 400 `not_in_set` (a training recording outside the set), 409 `not_allowed` (the set names its allowed annotators and this person is not one) |
+| `assign` | `{"annotator_ids": [..], "recording_ids": [..] \| "all": true, "mode"?: "standard", "context_id"?}` | `{"added", "already", "retired", "power_line_unknown"}`: retired recordings are skipped and counted in `retired`; with `all`, recordings whose power-line frequency is not known are skipped and counted in `power_line_unknown`, and naming one is 409 `power_line_unknown` ("Power-line frequency" below). 404 `unknown_user`, 404 `unknown_recording` (not registered in the scope of that mode and set), 400 `not_in_set` (a training recording outside the set), 409 `not_allowed` (the set names its allowed annotators and this person is not one) |
 | `unassign` | `{"annotator_id", "recording_id", "mode"?, "context_id"?}` | `{}`; 409 `done` for a completed item, 409 `set_aside` for an item its annotator set aside as one that cannot be annotated (dealt with through the problem report: `problem_return` or `problem_reassign`), 404 `not_assigned` |
 | `programme_set` | `{"annotator_id", "set_id": str \| null}` | `{}`; 404 `no_reference_set`, 409 `not_allowed` |
 | `recordings_list` | `{"scope"?}` | `{"recordings": [RecordingRecord]}` (every scope when none is given) |
@@ -1130,6 +1136,18 @@ to 3 each (in the order of `ch_names` once stored); the browser adds it from the
 answer to "Electrode positions" (docs/admin_area.md, "Adding recordings from this computer"), and
 `electrotag web register` leaves it out.
 
+`power_line` is the recording's power-line frequency as its BIDS eeg.json gives it
+(`PowerLineFrequency`, merged as BIDS inherits sidecars): `{"hz": 50 | 60 | null, "source": "eeg_json" |
+"none", "value": null | text}`, `value` being what the sidecar said when the notch filter cannot use it
+(electrotag/app/eeg/power_line.py; the browser builds the same). The server keeps only `hz` and `value`
+from a browser, with `source` following from `hz`; a manifest without `power_line` (from a browser
+older than 1 December 2026) keeps the one the recording had. Registering it in a dataset with a default
+frequency gives a recording without one that default (`"source": "dataset_default"`), and registering
+it again keeps a frequency the study team chose (`"source": "admin"`) while the eeg.json still gives
+none. A manifest registered before 1 December 2026 has no `power_line` (`unchecked`); once it is given
+one, `"legacy": true` stays in it. The power-line operations below add `set_by`, `set_at`,
+`checked_by` and `checked_at`.
+
 **The example training set.** `set_example_create` makes ElectroTag's example
 set (`electrotag/training/examples.py`: three simulated recordings, two for
 learning with the experts and one for practice, with the simulation's ground
@@ -1143,6 +1161,30 @@ after checking that every file made has exactly the size and SHA-256 they
 record. If the files differ, the answer is 422 `example_unavailable`, and
 `electrotag web create-example-set` makes the set from a computer with
 ElectroTag installed.
+
+### Power-line frequency
+
+Each recording's notch filter is set at its power-line frequency, 50 or 60 Hz (`power_line` in the stored
+manifest, above; `power_line_hz` in the Manifest). A recording whose frequency is not known (`missing`: its
+eeg.json gave none the notch filter can use; `unchecked`: registered before 1 December 2026) is given to no
+one: `assign`, `tasks_preview_get` and `tasks_create`, `task_update` with `add_annotator`, `problem_reassign`,
+`programme_set` (for any recording of the set) and `browse_access_set` (for any recording in use of the
+dataset, when giving it) refuse with 409 `power_line_unknown`, `{"error", "message", "recording_ids": [at
+most 200], "n"}`, when they name one. `assign` with `"all": true` leaves them out and says how many
+(`"power_line_unknown": n` beside `added`, `already` and `retired`); `tasks_*` with `"all": true` and the
+hand-outs (`handouts_preview_get`, `handout_create`, `handout_update` and the groups they follow) leave them
+out with the reason `power_line_unknown` in `skipped`. What was given before stays given. The expert
+operations of "Looking for training recordings" leave out the recordings registered since 1 December 2026
+whose frequency is not known (`browse_recording_get` answers 409 `power_line_unknown` for one), and keep
+offering those registered before. `Store.manifest_heads` rows add `power_line`, `power_line_hz` and
+`power_line_legacy` (on Firestore, heads of version 2: those written before are read in full once and
+written again).
+
+| Operation | Request body | Response | Kind |
+|---|---|---|---|
+| `power_line_status_get` | `{}` | `{"recordings": [{"scope", "recording_id", "file_name", "relative_path", "dataset_id", "dataset_name", "state": "missing" \| "unchecked", "legacy", "value", "retired", "assigned": n, "browsed": bool, "eeg_json_chain": [paths], "eeg_json_fingerprints": {role: {"path", "sha256"}}, "data_file": {"path", "size"}, "checked_at"}], "counts": {"known", "missing", "unchecked"}, "needed": n, "datasets": [{"dataset_id", "name", "default_hz": 50 \| 60 \| null}], "frequencies": [50, 60]}`: the recordings whose frequency is not known, with what the browser needs to find them in a folder | read |
+| `power_line_set` | `{"items"?: [{"scope"?: "study", "recording_id", "hz": 50 \| 60}], "dataset_id"?, "default_hz"?: 50 \| 60 \| null}` | `{"changed": [recording IDs], "dataset_default": null \| {"dataset_id", "default_hz"}, …as power_line_status_get}`: the frequency chosen for some recordings (`"source": "admin"`), and/or a dataset's default (kept in its record as `power_line_default`), which its recordings without a frequency take now and those registered later without one take then (`"source": "dataset_default"`). 400 `bad_request` for another frequency or neither; 404 `unknown_recording`, `unknown_dataset`. Audited | **save** |
+| `power_line_check` | `{"items": [{"scope"?, "recording_id", "found": bool, "value"?: the merged eeg.json's PowerLineFrequency, "sidecars": [{"path", "sha256"}]}]}` (at most 5000) | `{"results": [{"recording_id", "scope", "state", "result": "found" \| "not_found" \| "already" \| "sidecar_changed", "hz"?, "value"?, "message"?}], …as power_line_status_get}`: what the browser read from the recordings' folder chosen again. A sidecar whose path was kept at registration must have the same SHA-256 (`sidecar_changed` otherwise, the recording left as it was); a frequency from the eeg.json or chosen by the study team stays (`already`); without one the dataset's default is taken, or the recording stays `missing`, now checked. Audited | **save** |
 
 ### Before the study starts
 

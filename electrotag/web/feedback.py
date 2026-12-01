@@ -346,6 +346,7 @@ class Feedback:
         if (m.get("registration") or {}).get("retired"):
             raise ApiError(409, "retired", f"{rec['recording_id']} is retired, so it is offered for no new "
                            "assignments.")
+        self.service.power_line.require_known([m], f"be given to {to}")
         added = self.store.assign(to, [rec["recording_id"]], mode="standard", context_id="")
         if not added:
             # Nothing was given: the report stays open, so that the recording does not look dealt with.

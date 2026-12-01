@@ -112,14 +112,15 @@ BLOB_LIMIT = 900_000  # bytes kept in one document before splitting
 ASSIGNMENTS_LIMIT, ASSIGNMENTS_ABOUT = 850_000, 6_000
 #: The small fields of a manifest's document read by :meth:`FirestoreStore.manifest_heads` (``heads_v`` marks a
 #: document that has them; one registered before them is filled in once).
-HEADS_VERSION = 1
+HEADS_VERSION = 2  # 2: power_line and power_line_hz (1 December 2026); older heads are rewritten when read
 HEAD_ROW = ("recording_id", "file_name", "format", "dataset_id", "retired", "registered_at", "sfreq", "n_samples",
-            "n_channels", "size_bytes")
+            "n_channels", "size_bytes", "power_line", "power_line_hz", "power_line_legacy")
 #: Where each field of a head row is in the document (the document's own ``registered_at`` is when it was written).
 HEAD_DOC = {k: ("head_registered_at" if k == "registered_at" else k) for k in HEAD_ROW}
 HEAD_FIELDS = [*HEAD_DOC.values(), "heads_v"]
 HEAD_DEFAULTS: dict[str, Any] = {"file_name": "", "format": "", "dataset_id": "", "retired": False,
-                                 "registered_at": "", "sfreq": 0.0, "n_samples": 0, "n_channels": 0, "size_bytes": 0}
+                                 "registered_at": "", "sfreq": 0.0, "n_samples": 0, "n_channels": 0, "size_bytes": 0,
+                                 "power_line": "unchecked", "power_line_hz": None, "power_line_legacy": True}
 
 
 def assignments_size(items: list[dict[str, Any]]) -> int:

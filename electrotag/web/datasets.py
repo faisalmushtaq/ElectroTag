@@ -475,6 +475,19 @@ class Datasets:
                     dataset_id=did, fields=changed, state=fields.get("state"))
         return {"dataset": self._out_one(kept), "changed": changed}
 
+    def set_field(self, user: User, dataset_id: str, key: str, value: Any) -> dict[str, Any]:
+        """Change one field of a dataset's record that another module keeps there (the power-line frequency's default,
+        electrotag/web/power_line.py, which audits it), with the change in the record's history."""
+        rec = self.need_dataset(dataset_id)
+        now = _now()
+
+        def change(old: dict[str, Any] | None) -> dict[str, Any]:
+            base = old if old is not None else {**rec, "created_at": now, "created_by": user.annotator_id}
+            return {**base, key: value, "updated_at": now,
+                    "changes": _changes(base, {"at": now, "by": user.annotator_id, "fields": [key]})}
+
+        return self._put("datasets", rec["dataset_id"], change) or rec
+
     def op_dataset_remove(self, user: User, body: dict[str, Any]) -> dict[str, Any]:
         rec = self.need_dataset(body.get("dataset_id"))
         did = rec["dataset_id"]
@@ -937,6 +950,8 @@ class Datasets:
                 skipped.append({"recording_id": r, "reason": "not_registered"})
             elif heads[r]["retired"]:
                 skipped.append({"recording_id": r, "reason": "retired"})
+            elif heads[r].get("power_line", "known") != "known":  # until its notch filter's frequency is known
+                skipped.append({"recording_id": r, "reason": "power_line_unknown"})
             else:
                 live.append(r)
         return live, skipped
