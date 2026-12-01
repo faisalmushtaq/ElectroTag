@@ -25,6 +25,7 @@ function manifest(rid, sha) {
     fingerprint: { eeg: { path: rid, size: 48256, sha256: sha } },
     original_events: { source: 'none', path: null, columns: [], rows: [], onset_s: [], sample: [] },
     amplitude: { suggested_scalings: {}, warnings: [] }, warnings: [], notes: [],
+    power_line: { hz: 50, source: 'eeg_json', value: null }, // as its eeg.json would give it: it can be given out
   };
 }
 

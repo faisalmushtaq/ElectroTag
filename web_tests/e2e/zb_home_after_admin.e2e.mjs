@@ -17,11 +17,15 @@ async function handOutToSelf(page, rids, aid) {
   await call('handout_create', { request_id: hex(0xa2), target: { kind: 'dataset', id: 'self-ds' }, people: [aid] });
 }
 
-/** Two study recordings not yet among ADMIN's own (as read at sign-in). */
+/**
+ * Two study recordings not yet among ADMIN's own (as read at sign-in) that can be given out: a hand-out leaves out a
+ * recording whose power-line frequency is not known (docs/admin_area.md, "Power-line frequency").
+ */
 async function notYetMine(page) {
   const rids = await page.evaluate(async () => {
     const mine = new Set((globalThis.ElectroTag.assignments.items || []).map((i) => i.recording_id));
-    const all = (await globalThis.ElectroTag.backend.admin('recordings_list', { scope: 'study' })).recordings.map((r) => r.recording_id);
+    const all = (await globalThis.ElectroTag.backend.admin('recordings_list', { scope: 'study' })).recordings
+      .filter((r) => r.power_line === undefined || r.power_line === 'known').map((r) => r.recording_id);
     return all.filter((r) => !mine.has(r)).slice(0, 2);
   });
   if (rids.length < 2) throw new Error(`too few recordings to hand out for this test: ${rids.join(', ')}`);
