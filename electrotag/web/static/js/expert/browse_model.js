@@ -25,7 +25,7 @@ const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 export function requestText(r) {
   if (!r) return '';
   if (r.status === 'pending') return 'Asked for: waiting for the study team';
-  if (r.status === 'approved') return `Approved into ${r.set_name || r.set_id}, awaiting annotation`;
+  if (r.status === 'approved') return `Approved into ${r.set_name || r.set_id}, awaiting annotation. When you annotate it as study work, you can start from your marks here.`;
   if (r.status === 'declined') return `Declined${r.reason ? `: ${r.reason}` : ''}. You can ask again.`;
   if (r.status === 'withdrawn') return 'You took the request back. You can ask again.';
   if (r.status === 'removed') return 'Taken off the training set\'s list. You can ask again.';

@@ -856,6 +856,20 @@ practice would no longer be blinded. Approved recordings therefore wait in the s
 given to the experts with the usual assignments; the list is worked out from the requests, so a recording leaves it
 as soon as its reference is in the set, and the reference set's own file is unchanged.
 
+On 1 December 2026 the research team asked for two changes. First, an expert should not have to mark a recording
+again once it moves into a training set: the marks made while looking are now offered back when the expert opens the
+recording as their own work, and they choose to accept them as they are, edit them or start over. The marks stay in
+`browse_notes` until then and become study work only through a draft or a save made in the usual way, with every
+check a save makes; they keep their IDs, so the saved files name the annotations that came from looking
+(`context.from_browsing`). The choice is asked when the recording is opened rather than when the request is approved,
+because that is when it matters, and because the expert may only then see the recording among their work. Second,
+looking is now logged, in a visit of its own (mode `browse`) rather than in the person's visit, because the
+conditions differ from study work (no clock, no checks, marks that are not saved as work). A separate visit keeps the
+distinction in the file itself, so every reader of the logs sees it: the activity analysis, the download of the logs
+and each saved version's share of them leave those visits out unless asked for them, and a recording that opens with
+marks from looking is flagged and left out of the timings of annotation. The study team can also open a requested
+recording with the expert's marks on the EEG, read only, before deciding; the note stays the expert's own.
+
 The artifact types that need training material (`training.required_types`) default to the types on the number keys,
 the nine the study annotates most, as the research team asked; the setting is null until the study chooses, so a study
 that changes its keys is followed. It counts the experts' reference marks in the training sets, the material that

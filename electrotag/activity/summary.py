@@ -17,6 +17,15 @@ Ratings and notes of the annotations saved
     version a revision starts from) are taken from the annotator's previous row for the same
     recording and mode when that row ended with the same number of annotations; otherwise the
     columns are left empty. The text of a note is never in the log, and only its length is used.
+
+Looking for training recordings
+    An expert looking through a dataset for training recordings works under other conditions than study work, so
+    those visits (header ``mode`` ``browse``, :data:`BROWSE_MODE`) are left out of every table unless
+    ``include_browsing`` asks for them; then each recording looked at is a row of its own, ``segment`` ``browse``,
+    which no learning curve, count of recordings or comparison of first and last recordings uses. A recording that
+    opens with marks first made while looking (its ``recording_opened`` has ``from_browsing``, the number of them)
+    keeps ``from_browsing`` in its row, and its ``seconds_per_annotation`` is left empty: those marks were not
+    made in the time the row measures.
 """
 
 from __future__ import annotations
@@ -30,6 +39,7 @@ from datetime import datetime
 from typing import Any
 
 from electrotag.activity.logs import VisitLog
+from electrotag.app.session.interaction_log import BROWSE_MODE
 
 #: Events that show the annotator was doing something.
 INPUT_EVENTS = frozenset({"mouse_press", "mouse_release", "double_click", "wheel", "key", "shortcut", "pointer",
@@ -46,7 +56,8 @@ SEGMENT_OF_EVENT = {"practice_review_opened": "review", "correction_started": "c
                     "correction_feedback_shown": "feedback", "replay_opened": "replay",
                     "adjudication_opened": "adjudication"}
 #: The kind of a segment from the ``segment`` of its recording_opened.
-SEGMENT_OF_OPENED = {"feedback": "feedback", "adjudication": "adjudication", "tour": "tour", "planted": "planted"}
+SEGMENT_OF_OPENED = {"feedback": "feedback", "adjudication": "adjudication", "tour": "tour", "planted": "planted",
+                     "browse": "browse"}
 #: Segments that are not annotation of one's own (their outcome: finished when ended as their kind ends them).
 EXPERT_SEGMENTS = ("correction", "replay", "adjudication", "planted")
 #: Events that change annotations; each carries the annotations it touched.
@@ -97,7 +108,8 @@ RECORDING_COLUMNS: list[tuple[str, str]] = [
                 "read only), correction (an expert correcting someone's saved work), replay (a session played "
                 "back), adjudication (an expert deciding the conflicts between versions), planted (an expert "
                 "trying a correct-the-marks exercise), tour (the platform tour), snippets (the gallery of artifact "
-                "snippets), quiz, or training (training events outside a recording)."),
+                "snippets), quiz, training (training events outside a recording), or browse (an expert looking for "
+                "training recordings, in the tables only when asked for)."),
     ("window_no", "Number of the recording opened within the visit (1, 2, ...)."),
     ("order", "Position among all of this annotator's rows, in the order they were started (1 = first)."),
     ("order_in_mode", "The same, counting only rows of the same mode."),
@@ -105,6 +117,9 @@ RECORDING_COLUMNS: list[tuple[str, str]] = [
     ("outcome", "finished (Save and Finish; for a review or feedback row, closed), closed_without_saving, or "
                 "not_finished (the log ended first)."),
     ("resumed", "True if unfinished work from an earlier visit was restored."),
+    ("from_browsing", "Annotations the recording opened with that were first made while looking for training "
+                      "recordings (other conditions than study work; empty for none). seconds_per_annotation is then "
+                      "left empty."),
     ("recording_duration_s", "Length of the recording in seconds."),
     ("n_channels_shown", "Channels shown in the viewer."),
     ("wall_s", "Seconds from opening the recording to finishing or closing it."),
@@ -132,7 +147,8 @@ RECORDING_COLUMNS: list[tuple[str, str]] = [
     ("redos", "Redo steps."),
     ("final_annotations", "Annotations when the recording was saved (or when it was closed)."),
     ("time_to_first_annotation_s", "Seconds from the viewer being ready to the first annotation."),
-    ("seconds_per_annotation", "active_s divided by final_annotations (empty when there are none)."),
+    ("seconds_per_annotation", "active_s divided by final_annotations (empty when there are none, or when the "
+                               "recording opened with marks made while looking for training recordings)."),
     ("annotations_per_active_minute", "annotations_created per active minute."),
     ("share_seen", "Proportion of the recording's time that was on screen at some point (0 to 1)."),
     ("share_channels_seen", "Proportion of the channels that were on screen at some point (0 to 1)."),
@@ -226,13 +242,24 @@ def _overlap(a: float, b: float, intervals: list[tuple[float, float]]) -> float:
 
 
 def inactive_intervals(events: list[dict[str, Any]], end: float) -> list[tuple[float, float]]:
-    """Periods while ElectroTag was not the active application (from ``app_state`` events)."""
+    """Periods while ElectroTag was not the active application (from ``app_state`` events), and those spent looking
+    for training recordings, which a visit of its own records (``browsing_started`` to ``browsing_ended``)."""
     out = []
     since: float | None = None
+    browsing: float | None = None
     for e in events:
-        if e.get("type") != "app_state":
-            continue
+        kind = e.get("type")
         t = _num(e.get("t"))
+        if kind == "browsing_started":
+            browsing = t if browsing is None else browsing
+            continue
+        if kind == "browsing_ended":
+            if browsing is not None:
+                out.append((browsing, t))
+                browsing = None
+            continue
+        if kind != "app_state":
+            continue
         if e.get("state") in INACTIVE_STATES:
             if since is None:
                 since = t
@@ -241,6 +268,8 @@ def inactive_intervals(events: list[dict[str, Any]], end: float) -> list[tuple[f
             since = None
     if since is not None:
         out.append((since, end))
+    if browsing is not None:
+        out.append((browsing, end))
     return _merge(out)
 
 
@@ -481,6 +510,7 @@ def segment_row(seg: Segment) -> dict[str, Any]:
                            for a in (e.get("annotations") or []) if isinstance(a, dict))
     problems = [e for e in ev if e.get("type") == "problem_reported"]
     shown = [e for e in ev if e.get("type") == "feedback_shown"]
+    carried = _int0(opened.get("from_browsing")) if opened else 0  # marks made while looking for training
     revision = _first(ev, "revision_started")
     if revision is not None and isinstance(revision.get("annotations_loaded"), int):
         start_n = int(revision["annotations_loaded"])
@@ -495,6 +525,8 @@ def segment_row(seg: Segment) -> dict[str, Any]:
                 "planted": "closed_without_saving"}
         outcome = ("finished" if _last(ev, done) else
                    "closed_without_saving" if (_last(ev, left[seg.kind]) or closed) else "not_finished")
+    elif seg.kind == "browse":
+        outcome = "finished" if _last(ev, "browsing_closed") else "not_finished"
     elif seg.kind == "tour":
         outcome = "finished" if _last(ev, "tour_finished") else ("closed_without_saving" if _last(ev, "tour_left")
                                                                  else "not_finished")
@@ -511,6 +543,7 @@ def segment_row(seg: Segment) -> dict[str, Any]:
         "started_at": ev[0].get("wall", "") if ev else "",
         "outcome": outcome,
         "resumed": bool(opened.get("resumed")) if opened else False,
+        "from_browsing": carried or "",
         "recording_duration_s": duration,
         "n_channels_shown": n_ch or "",
         "wall_s": wall,
@@ -539,7 +572,7 @@ def segment_row(seg: Segment) -> dict[str, Any]:
         "redos": kinds["redo"],
         "final_annotations": final if seg.kind == "recording" else "",
         "time_to_first_annotation_s": first_created,
-        "seconds_per_annotation": active / final if seg.kind == "recording" and final > 0 else _nan(),
+        "seconds_per_annotation": active / final if seg.kind == "recording" and final > 0 and not carried else _nan(),
         "annotations_per_active_minute": len(created) / (active / 60.0) if active > 0 and seg.kind == "recording"
         else _nan(),
         "share_seen": share_seen,
@@ -657,9 +690,20 @@ class ActivityTables:
     warnings: list[str] = field(default_factory=list)
 
 
+def is_browsing(visit: VisitLog) -> bool:
+    """A visit in which an expert looked for training recordings (left out of the tables unless asked for)."""
+    return visit.header.get("mode") == BROWSE_MODE
+
+
 def summarise(visits: list[VisitLog], *, annotators: Iterable[str] | None = None, with_events: bool = False,
-              warnings: list[str] | None = None) -> ActivityTables:
+              warnings: list[str] | None = None, include_browsing: bool = False) -> ActivityTables:
     wanted = {a.upper() for a in annotators} if annotators else None
+    warnings = list(warnings or [])
+    browsing = [v for v in visits if is_browsing(v)]
+    if browsing and not include_browsing:
+        visits = [v for v in visits if not is_browsing(v)]
+        warnings.append(f"{len(browsing)} visit(s) looking for training recordings (mode {BROWSE_MODE}) are left out: "
+                        "they were made under other conditions than study work.")
     vrows: list[dict[str, Any]] = []
     rrows: list[dict[str, Any]] = []
     erows: list[dict[str, Any]] = []
@@ -692,7 +736,7 @@ def summarise(visits: list[VisitLog], *, annotators: Iterable[str] | None = None
     _follow_annotations(rrows)
     names = [c for c, _ in RECORDING_COLUMNS]
     rrows = [{c: r.get(c, "") for c in names} for r in sorted(rrows, key=lambda r: (r["annotator_id"], r["order"]))]
-    return ActivityTables(visits=vrows, recordings=rrows, events=erows, warnings=list(warnings or []))
+    return ActivityTables(visits=vrows, recordings=rrows, events=erows, warnings=warnings)
 
 
 def _follow_annotations(rows: list[dict[str, Any]]) -> None:

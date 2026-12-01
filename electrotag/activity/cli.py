@@ -44,7 +44,8 @@ def default_out(first_input: Path) -> Path:
 
 
 def write_activity(inputs: Iterable[Path | str], out_dir: Path | str, *, annotators: Sequence[str] | None = None,
-                   with_events: bool = False, report: bool = True) -> tuple[ActivityTables, dict[str, Path]]:
+                   with_events: bool = False, report: bool = True,
+                   include_browsing: bool = False) -> tuple[ActivityTables, dict[str, Path]]:
     """Read the logs, write the tables (and the report); returns the tables and the files written."""
     logs = find_logs(inputs)
     if not logs:
@@ -52,7 +53,8 @@ def write_activity(inputs: Iterable[Path | str], out_dir: Path | str, *, annotat
     visits, warnings = read_logs(logs)
     if not visits:
         raise NoLogsError("None of the files is an ElectroTag interaction log:\n" + "\n".join(warnings))
-    tables = summarise(visits, annotators=annotators, with_events=with_events, warnings=warnings)
+    tables = summarise(visits, annotators=annotators, with_events=with_events, warnings=warnings,
+                       include_browsing=include_browsing)
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     paths: dict[str, Path] = {
@@ -90,6 +92,9 @@ def main(argv: list[str] | None = None, prog: str = "electrotag-activity") -> in
     ap.add_argument("--annotator", action="append", help="only this annotator (may be repeated)")
     ap.add_argument("--events", action="store_true", help="also write every event to events.tsv")
     ap.add_argument("--no-report", action="store_true", help="write the tables only")
+    ap.add_argument("--browsing", action="store_true",
+                    help="include the visits in which experts looked for training recordings (left out otherwise: "
+                         "they were made under other conditions than study work)")
     args = ap.parse_args(argv)
     missing = [p for p in args.inputs if not p.exists()]
     if missing:
@@ -98,7 +103,7 @@ def main(argv: list[str] | None = None, prog: str = "electrotag-activity") -> in
     out = args.out or default_out(args.inputs[0])
     try:
         tables, paths = write_activity(args.inputs, out, annotators=args.annotator, with_events=args.events,
-                                       report=not args.no_report)
+                                       report=not args.no_report, include_browsing=args.browsing)
     except NoLogsError as exc:
         print(str(exc), file=sys.stderr)
         return 1

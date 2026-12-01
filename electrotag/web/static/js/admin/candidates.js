@@ -14,6 +14,7 @@ import { h, clear } from '../ui/dom.js';
 import { checkSetId, isNotOffered, plural, whenText } from './model.js';
 import { actionButton, card, chip, dataTable, field, loading, messageArea, recordingName, select, textInput } from './ui.js';
 import { RATING_WORDS, STATUS_WORDS, coverageRows, coverageSummary, marksText, requiredTypes } from '../expert/browse_model.js';
+import { startRequestMarks } from '../views/purposes.js';
 
 /** The value of the list's last choice, which opens the form for a new training set. */
 export const NEW_SET = '__new__';
@@ -100,7 +101,9 @@ export function requestsCard(section) {
   let data = null;
   const c = loadingCard('Recordings the experts asked for',
     h('p.caption', {}, 'Experts given a dataset to look through ask for the recordings that suit training. Tick requests and approve them into a training set: '
-      + 'each recording then waits in the set, Awaiting annotation, until the experts annotate it properly and you add its reference under Recordings and references.'));
+      + 'each recording then waits in the set, Awaiting annotation, until the experts annotate it properly and you add its reference under Recordings and references. '
+      + 'See on the EEG opens a recording from this computer with the expert\'s marks, read only, to look at before you decide. '
+      + 'When the experts annotate an approved recording, each is asked whether to accept the marks they made while looking, edit them or start over.'));
   const filter = select(REQUEST_FILTERS, status);
   filter.setAttribute('aria-label', 'Show');
   filter.dataset.log = 'requests-filter';
@@ -147,7 +150,10 @@ export function requestsCard(section) {
     { title: 'Recording', sort: (r) => r.file_name, render: (r) => h('span', {}, recordingName(r.recording_id, r.file_name), h('span.caption.block', {}, r.dataset_name || r.dataset_id)) },
     { title: 'Asked for by', sort: (r) => r.annotator_id, render: (r) => h('b', {}, r.annotator_id) },
     { title: 'Rating', sort: (r) => r.rating_now || r.rating || '', render: (r) => RATING_WORDS[r.rating_now || r.rating] || '–' },
-    { title: 'Their marks', render: (r) => h('span.caption', {}, marksText(r.n_annotations, r.labels)) },
+    { title: 'Their marks', render: (r) => h('span', {}, h('span.caption.block', {}, marksText(r.n_annotations, r.labels)),
+      h('button.btn.small', { type: 'button', 'data-log': 'request-marks', 'data-request': r.request_id,
+        title: `Open ${r.file_name || r.recording_id} from this computer and see ${r.annotator_id}'s marks on the EEG, read only`,
+        onclick: () => startRequestMarks(area.app, r, { route: 'admin-training', params: null }) }, 'See on the EEG')) },
     { title: 'Asked', sort: (r) => r.requested_at || '', render: (r) => whenText(r.requested_at) },
     { title: 'Status', sort: (r) => r.status, render: (r) => h('span', {}, chip(...(STATUS_WORDS[r.status] || [r.status, ''])),
       r.set_id ? h('span.caption.block', {}, r.set_name || r.set_id) : null, r.reason ? h('span.caption.block', {}, r.reason) : null) },

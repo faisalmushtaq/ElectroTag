@@ -22,6 +22,18 @@ The records, each written with :meth:`Store.update_record` and never deleted:
 * ``training_requests``: one per expert and recording, with its ``status`` (``pending``, ``approved``,
   ``declined``, ``withdrawn`` or ``removed``), the set it was approved into and its history.
 
+Once a recording is approved into a training set, the marks an expert made on it while looking are offered to them
+when they open it as their own work (an assignment, mode ``standard``): :meth:`Candidates.earlier_marks` goes with
+the answer of ``POST /match``, and the expert chooses with ``browse_carry`` to accept the marks as they are, edit
+them or start over; the choice is kept in their ``browse_notes`` record (``carry``). The marks keep their
+``annotation_id``, so a draft or a save that holds them is known to have come from looking
+(:meth:`Candidates.from_browsing`, written as ``context.from_browsing`` in the saved ``_annotations.json`` and
+``_session.json``). Looking at a recording is logged in a visit of its own, of mode ``browse``
+(electrotag/web/visits.py), which every analysis of the interaction logs leaves out unless asked for it.
+
+The study team looks at an expert's marks on the EEG before deciding a request (``training_request_marks_get``):
+the marks and the rating, never the note.
+
 Administrators may look through every dataset without being given it. Every change is in the audit log, apart from
 the expert's own marks, notes and ratings, which are theirs and change as they work.
 """
@@ -45,6 +57,8 @@ if TYPE_CHECKING:
 
 ACCESS, NOTES, REQUESTS = "browse_access", "browse_notes", "training_requests"
 RATINGS = ("yes", "no", "maybe")
+#: What an expert may do with their marks once the recording is in a training set (``browse_carry``).
+CARRY_CHOICES = ("accept", "edit", "fresh")
 STATUSES = ("pending", "approved", "declined", "withdrawn", "removed")
 #: The statuses from which an expert's new request opens the request again.
 CLOSED = ("declined", "withdrawn", "removed")
@@ -55,7 +69,7 @@ MAX_MARKS_BYTES = 600_000
 MAX_AT_ONCE = 500
 HISTORY_KEPT = 50
 #: The admin area's operations of this module (electrotag/web/admin.py adds them to its lists).
-READS = ("browse_access_list", "training_requests_list", "training_waiting_list")
+READS = ("browse_access_list", "training_requests_list", "training_waiting_list", "training_request_marks_get")
 WRITES = ("browse_access_set", "training_requests_decide", "training_waiting_remove")
 
 
@@ -355,6 +369,90 @@ class Candidates:
                         recording_id=rid)
         return {"request": self.request_out(kept or old, self._set_names())}
 
+    # ================================================================ the marks, once in a training set
+    def _approved_sets(self, rid: str) -> list[dict[str, Any]]:
+        """The training sets a recording was approved into (from anyone's request), each once."""
+        names = self._set_names()
+        sets: dict[str, dict[str, Any]] = {}
+        for r in self._requests():
+            if r.get("recording_id") == rid and r.get("status") == "approved" and r.get("set_id"):
+                sid = str(r["set_id"])
+                sets.setdefault(sid, {"set_id": sid, "name": names.get(sid, sid)})
+        return sorted(sets.values(), key=lambda x: str(x["name"]).lower())
+
+    @staticmethod
+    def _mark_ids(marks: list[Any]) -> list[str]:
+        return [str(a["annotation_id"]) for a in marks if isinstance(a, dict) and a.get("annotation_id")]
+
+    def earlier_marks(self, user: User, rid: str) -> dict[str, Any] | None:
+        """The marks the caller made on ``rid`` while looking for training recordings, once the recording has been
+        approved into a training set (None otherwise, or when they made none): what ``POST /match`` offers them
+        to accept, edit or set aside. Works on every record kept since 16 November 2026 as it is."""
+        rec = self._notes(user.annotator_id).get(rid)
+        marks = (rec or {}).get("annotations")
+        if not isinstance(marks, list) or not marks:
+            return None
+        sets = self._approved_sets(rid)
+        if not sets:
+            return None
+        carry = rec.get("carry") if isinstance(rec.get("carry"), dict) else {}
+        return {"annotations": [dict(a) for a in marks if isinstance(a, dict)], "n_annotations": len(marks),
+                "labels": _label_counts(marks), "marked_at": rec.get("updated_at") or None,
+                "annotation_ids": self._mark_ids(marks), "sets": sets,
+                "choice": carry.get("choice") if carry.get("choice") in CARRY_CHOICES else None,
+                "chosen_at": carry.get("at") or None}
+
+    def carry(self, user: User, body: dict[str, Any]) -> dict[str, Any]:
+        """``browse_carry``: what the caller chose to do with their marks on a recording now in a training set
+        (``accept`` them as they are, ``edit`` them, or start over, ``fresh``). Kept with their notes; the same
+        choice again changes nothing. Refused (409 ``not_in_training``) while the recording is in no set."""
+        rid = body.get("recording_id")
+        if not isinstance(rid, str) or not rid or len(rid) > 512:
+            raise _bad("recording_id is missing")
+        choice = body.get("choice")
+        if choice not in CARRY_CHOICES:
+            raise _bad("choice must be accept, edit or fresh (start over)")
+        offered = self.earlier_marks(user, rid)
+        if offered is None:
+            raise ApiError(409, "not_in_training", f"You have no marks on {rid} from looking for training recordings, "
+                           "or it has not been added to a training set.")
+        now = now_local_iso()
+        changed = {"value": False}
+
+        def put(old: dict[str, Any] | None) -> dict[str, Any] | None:
+            if old is None:
+                return None
+            before = old.get("carry") if isinstance(old.get("carry"), dict) else {}
+            if before.get("choice") == choice:
+                return None
+            changed["value"] = True
+            entry = {"choice": choice, "at": now, "n_annotations": offered["n_annotations"],
+                     "sets": [s["set_id"] for s in offered["sets"]]}
+            return {**old, "carry": {**entry, "history": [*list(before.get("history") or [])[-(HISTORY_KEPT - 1):],
+                                                          entry]}}
+
+        self.store.update_record(NOTES, notes_key(user.annotator_id, rid), user.annotator_id, put)
+        return {"recording_id": rid, "earlier_marks": self.earlier_marks(user, rid), "changed": changed["value"]}
+
+    def from_browsing(self, user: User, rid: str, annotation_ids: list[str]) -> dict[str, Any] | None:
+        """What of a save came from the caller's marks made while looking (``context.from_browsing`` in the saved
+        files), or None when nothing did: the marks are known by their ``annotation_id``, which the browser keeps
+        when it brings them in, so saves of drafts begun before this was recorded are recognised too."""
+        rec = self._notes(user.annotator_id).get(rid)
+        marks = (rec or {}).get("annotations")
+        if not isinstance(marks, list) or not marks:
+            return None
+        by_id = {str(a["annotation_id"]): a for a in marks if isinstance(a, dict) and a.get("annotation_id")}
+        carried = [i for i in annotation_ids if i in by_id]
+        if not carried:
+            return None
+        carry = rec.get("carry") if isinstance(rec.get("carry"), dict) else {}
+        return {"source": "browse_notes", "choice": carry.get("choice") if carry.get("choice") in CARRY_CHOICES
+                else None, "marked_at": rec.get("updated_at") or None, "n_marked": len(marks),
+                "n_carried": len(carried), "annotation_ids": carried,
+                "note": "These annotations were first made while looking for training recordings, under other "
+                        "conditions than study work; leave them out of analyses of how people annotate."}
+
     # ================================================================ the study team's operations
     def op_browse_access_list(self, user: User, body: dict[str, Any]) -> dict[str, Any]:
         """Who may look through which dataset, and the experts who could be given one."""
@@ -433,6 +531,28 @@ class Candidates:
             counts[r.get("status", "pending")] = counts.get(r.get("status", "pending"), 0) + 1
         return {"requests": out, "counts": counts,
                 "sets": [{"set_id": s, "name": n} for s, n in sorted(names.items(), key=lambda x: x[1].lower())]}
+
+    def op_training_request_marks_get(self, user: User, body: dict[str, Any]) -> dict[str, Any]:
+        """``{"request_id"}``: what the study team needs to open the recording of a request and see the expert's
+        marks on it, read only, before deciding: the manifest, the marks and the rating (never the note)."""
+        rid_ = body.get("request_id")
+        if not isinstance(rid_, str) or not rid_:
+            raise _bad("request_id is missing")
+        r = next((x for x in self._requests() if x.get("request_id") == rid_), None)
+        if r is None:
+            raise ApiError(404, "no_request", f"There is no request {rid_}")
+        rid = str(r.get("recording_id") or "")
+        m = self.store.manifest(SCOPE_STUDY, rid)
+        if m is None:
+            raise ApiError(404, "unknown_recording", f"{rid} is no longer one of the study's recordings")
+        aid = str(r.get("annotator_id") or "")
+        n = self.notes_out(self._notes(aid).get(rid))
+        datasets = {d["dataset_id"]: d.get("name", "") for d in self.service.datasets.all_datasets()}
+        expert = self.store.user_record(aid) or {}
+        return {**self.request_out(r, self._set_names()), "dataset_name": datasets.get(r.get("dataset_id"), ""),
+                "display_name": str(expert.get("display_name") or ""), "manifest": self.service.public_manifest(m),
+                "annotations": n["annotations"], "n_annotations": n["n_annotations"], "labels": n["labels"],
+                "rating_now": n["rating"], "marked_at": n["updated_at"]}
 
     def op_training_requests_decide(self, user: User, body: dict[str, Any]) -> dict[str, Any]:
         """``{"request_ids", "decision": "approve" | "decline", "set_id", "reason"}``: approve requests into a reference
@@ -582,5 +702,11 @@ def training_request_withdraw(service: StudyService, user: User, body: dict[str,
     return service.candidates.withdraw(user, body)
 
 
-__all__ = ["ACCESS", "NOTES", "RATINGS", "READS", "REQUESTS", "STATUSES", "WRITES", "Candidates", "access_key",
-           "notes_key", "request_key"]
+@expert_op("browse_carry")
+def browse_carry(service: StudyService, user: User, body: dict[str, Any]) -> dict[str, Any]:
+    """Accept, edit or set aside one's marks on a recording now in a training set."""
+    return service.candidates.carry(user, body)
+
+
+__all__ = ["ACCESS", "CARRY_CHOICES", "NOTES", "RATINGS", "READS", "REQUESTS", "STATUSES", "WRITES", "Candidates",
+           "access_key", "notes_key", "request_key"]

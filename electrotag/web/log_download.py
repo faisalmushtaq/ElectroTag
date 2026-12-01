@@ -23,10 +23,14 @@ from datetime import date, datetime
 from typing import TYPE_CHECKING, Any
 
 from electrotag.app.common import now_local_iso
+from electrotag.app.session.interaction_log import BROWSE_MODE
 from electrotag.web import audit
 from electrotag.web.errors import ApiError
 from electrotag.web.export import visit_log_text
 from electrotag.web.store import MODES
+
+#: The kinds of session a download may choose: the visits looking for training recordings only when chosen.
+LOG_MODES = (*MODES, BROWSE_MODE)
 
 if TYPE_CHECKING:
     from electrotag.web.service import StudyService
@@ -101,8 +105,8 @@ class LogDownload:
         """What the request chose, checked: ``annotator_ids``, ``modes``, ``from``, ``to``, ``recording_ids``."""
         annotators = _list(body, "annotator_ids", upper=True)
         modes = _list(body, "modes")
-        if modes and any(m not in MODES for m in modes):
-            raise _bad(f"modes must be some of {', '.join(MODES)}")
+        if modes and any(m not in LOG_MODES for m in modes):
+            raise _bad(f"modes must be some of {', '.join(LOG_MODES)}")
         start, end = _day(body, "from"), _day(body, "to")
         if start and end and start > end:
             raise _bad("from must be on or before to")
@@ -123,6 +127,8 @@ class LogDownload:
                 continue
             if choice["modes"] and v.get("mode") not in choice["modes"]:
                 continue
+            if not choice["modes"] and v.get("mode") == BROWSE_MODE:
+                continue  # looking for training recordings: in the download only when chosen by name
             day = _started_day(v.get("started_at"))
             if (choice["from"] and (day is None or day < choice["from"])) or \
                     (choice["to"] and (day is None or day > choice["to"])):
@@ -191,7 +197,8 @@ class LogDownload:
         def said(key: str, words: str) -> str:
             v = choice[key]
             if not v:
-                return f"{words}: all\n"
+                return f"{words}: all\n" if key != "modes" else (
+                    f"{words}: all but the visits looking for training recordings ({BROWSE_MODE})\n")
             return f"{words}: {v.isoformat() if isinstance(v, date) else ', '.join(v)}\n"
 
         return (f"Interaction logs of the ElectroTag study {self.store.study_id}, downloaded {now_local_iso()}.\n\n"
@@ -202,7 +209,9 @@ class LogDownload:
                   "signing in to signing out, as JSON Lines: a header, then one event a line "
                   "(docs/interaction_logs.md, \"File format\"). A visit chosen for a recording keeps all its "
                   "events. interaction_logs/visits.tsv lists the visits with the recordings each opened. "
-                  "'electrotag activity interaction_logs' makes the activity tables and report from these files.\n")
+                  "'electrotag activity interaction_logs' makes the activity tables and report from these files. "
+                  f"Visits of mode {BROWSE_MODE} are experts looking for training recordings, under other "
+                  "conditions than study work: the activity tables leave them out unless asked with --browsing.\n")
 
 
-__all__ = ["MAX_ZIP_BYTES", "READS", "VISIT_COLUMNS", "LogDownload"]
+__all__ = ["LOG_MODES", "MAX_ZIP_BYTES", "READS", "VISIT_COLUMNS", "LogDownload"]

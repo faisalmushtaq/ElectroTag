@@ -55,13 +55,18 @@ export class ResultsSection {
     this.logsRecordings = h('div');
     this.logsModes = Object.entries(MODES).map(([v, t]) => ({ v, box: checkbox(t, true) }));
     for (const m of this.logsModes) m.box.input.dataset.log = `logs-mode-${m.v}`;
+    // experts looking for training recordings: visits of their own, made under other conditions, only when ticked
+    this.logsBrowse = checkbox('Experts looking for training recordings', false);
+    this.logsBrowse.input.dataset.log = 'logs-mode-browse';
     this.logsFrom = textInput({ type: 'date', name: 'logs-from' });
     this.logsTo = textInput({ type: 'date', name: 'logs-to' });
     const go = actionButton('Download the interaction logs (zip)', { working: 'Preparing the logs…', msg: this.logsMsg, log: 'logs-zip', onClick: () => this._logsZip() });
     const el = card('Interaction logs',
       h('p', {}, 'Each visit\'s log of clicks, keys and what was on screen, from signing in to signing out, as one zip file with a list of the visits (visits.tsv). Leave everything as it is for every log, or narrow it down: nobody ticked means everyone, and a visit chosen for a recording keeps all of its events.'),
       h('div.admin-grid', {}, this.logsPeople, this.logsRecordings),
-      h('fieldset.admin-fieldset', {}, h('legend', {}, 'Sessions'), h('div.row.wrap', {}, this.logsModes.map((m) => m.box))),
+      h('fieldset.admin-fieldset', {}, h('legend', {}, 'Sessions'), h('div.row.wrap', {}, this.logsModes.map((m) => m.box)),
+        h('div.row.wrap', {}, this.logsBrowse),
+        h('p.caption', {}, 'Looking for training recordings is logged in visits of its own, made under other conditions than study work: they are in the download only when ticked, and the activity analysis leaves them out.')),
       h('div.form-grid', {}, field('Visits begun from', this.logsFrom, { hint: 'The first day, or empty for the first visit.' }),
         field('Visits begun up to', this.logsTo, { hint: 'The last day, or empty for today.' })),
       h('div.btn-row', {}, go), this.logsMsg);
@@ -91,7 +96,8 @@ export class ResultsSection {
     const modes = this.logsModes.filter((m) => m.box.input.checked).map((m) => m.v);
     if (people.length) body.annotator_ids = people;
     if (recordings.length) body.recording_ids = recordings;
-    if (modes.length < this.logsModes.length) body.modes = modes;
+    if (this.logsBrowse && this.logsBrowse.input.checked) body.modes = [...modes, 'browse'];
+    else if (modes.length < this.logsModes.length) body.modes = modes;
     if (this.logsFrom.value) body.from = this.logsFrom.value;
     if (this.logsTo.value) body.to = this.logsTo.value;
     return body;

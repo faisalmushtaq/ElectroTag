@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import base64
 import io
+import json
 import zipfile
 from pathlib import Path
 
@@ -34,7 +35,8 @@ def _manifest(rid: str, dataset_id: str = "", n: int = 1) -> dict:
     """A small study manifest made by hand (no EEG file is needed to look through a dataset's register)."""
     ev = OriginalEvents(source="none", path=None, columns=[], rows=[])
     return {"schema": SCHEMA, "schema_version": SCHEMA_VERSION, "recording_id": rid, "scope": "study",
-            "file_name": rid.rsplit("/", 1)[-1], "format": "EDF",
+            "file_name": rid.rsplit("/", 1)[-1], "format": "EDF", "relative_path": rid,
+            "files": {"stem": rid.rsplit("/", 1)[-1].rsplit(".", 1)[0], "path": rid},
             "timing": {"sfreq": 250.0, "n_samples": 250 * 60}, "ch_names": ["Fp1", "Fp2", "Cz"],
             "hidden_channels": [], "channel_types": {}, "original_events": events_to_dict(ev),
             "fingerprint": {FINGERPRINT_ROLE: {"sha256": f"{n:064x}", "size": 1000 + n}},
@@ -91,7 +93,7 @@ def test_the_operations_and_record_kinds_are_declared() -> None:
     load_operations()
     for op in ("browse_datasets_list", "browse_recordings_list", "browse_recording_get"):
         assert op in EXPERT_OPS and is_read(op)
-    for op in ("browse_save", "training_request", "training_request_withdraw"):
+    for op in ("browse_save", "training_request", "training_request_withdraw", "browse_carry"):
         assert op in EXPERT_OPS and not is_read(op), "an operation that saves is never repeated by the browser"
     assert {cand.ACCESS, cand.NOTES, cand.REQUESTS} <= set(RECORD_KINDS)
     assert len(set(admin_mod.OPERATIONS)) == len(admin_mod.OPERATIONS)
@@ -228,6 +230,147 @@ def test_experts_ask_for_recordings_and_the_study_team_approves_them_into_a_set(
     ops = [e["op"] for e in service.store.audit_page(None, 100)[0]]
     for op in ("training_request", "training_request_withdraw", "training_requests_decide", "training_waiting_remove"):
         assert op in ops, op
+
+
+# ------------------------------------------------------------------ the marks, once the recording is in a set
+MARKS = [{"annotation_id": "carry-mark-1", "label": "Eye-blink-artifact", "onset_sample": 100, "duration_samples": 50,
+          "channels": ["Fp1"]},
+         {"annotation_id": "carry-mark-2", "label": "EMG-artifact", "onset_sample": 900, "duration_samples": 200,
+          "channels": []}]
+
+
+def _approved(service: StudyService, rid: str = "youth/sub-001.edf") -> str:
+    """E01 marks rid while looking, notes and rates it, asks for it, and the study team approves it into pilot."""
+    _admin(service, "browse_access_set", dataset_id="youth", annotator_id="E01", access=True)
+    _admin(service, "set_create", set_id="pilot", name="Pilot set")
+    _expert(service, EXPERT, "browse_save", recording_id=rid, note=SECRET_NOTE, rating="yes", annotations=MARKS)
+    req = _expert(service, EXPERT, "training_request", recording_ids=[rid])["requests"][0]
+    return req["request_id"]
+
+
+def _match(service: StudyService, user: User, n: int = 1) -> dict:
+    return service.call("match", user, {"sha256": f"{n:064x}", "size_bytes": 1000 + n})
+
+
+def test_an_expert_is_offered_their_marks_once_the_recording_is_in_a_training_set(service: StudyService) -> None:
+    """The marks made while looking are offered back with the answer of /match when the expert opens the recording as
+    their own work, once it is approved into a training set; the choice is kept with browse_carry."""
+    rid = "youth/sub-001.edf"
+    request_id = _approved(service, rid)
+    service.store.assign("E01", [rid])
+    assert service.candidates.earlier_marks(EXPERT, rid) is None, "not yet in a training set"
+    assert _match(service, EXPERT)["earlier_marks"] is None
+    _refused(lambda: _expert(service, EXPERT, "browse_carry", recording_id=rid, choice="accept"), "not_in_training")
+    _admin(service, "training_requests_decide", request_ids=[request_id], decision="approve", set_id="pilot")
+    got = _match(service, EXPERT)
+    assert got["status"] == "matched" and got["draft"] is None
+    offered = got["earlier_marks"]
+    assert [a["annotation_id"] for a in offered["annotations"]] == ["carry-mark-1", "carry-mark-2"]
+    assert offered["annotation_ids"] == ["carry-mark-1", "carry-mark-2"] and offered["n_annotations"] == 2
+    assert offered["sets"] == [{"set_id": "pilot", "name": "Pilot set"}] and offered["choice"] is None
+    assert SECRET_NOTE not in str(offered), "the note stays with the expert's notes"
+    out = _expert(service, EXPERT, "browse_carry", recording_id=rid, choice="edit")
+    assert out["changed"] and out["earlier_marks"]["choice"] == "edit"
+    assert not _expert(service, EXPERT, "browse_carry", recording_id=rid, choice="edit")["changed"]
+    assert _match(service, EXPERT)["earlier_marks"]["choice"] == "edit"
+    _refused(lambda: _expert(service, EXPERT, "browse_carry", recording_id=rid, choice="perhaps"), "bad_request")
+    # Someone else assigned the same recording has no marks of their own to be offered.
+    service.store.assign("E02", [rid])
+    assert _match(service, OTHER)["earlier_marks"] is None
+    # An annotator is never offered anything (only experts look for training recordings).
+    service.store.assign("A01", [rid])
+    assert _match(service, ANNOTATOR)["earlier_marks"] is None
+
+
+def test_records_kept_before_this_change_are_offered_as_they_are(service: StudyService) -> None:
+    """Retroactive: a browse_notes record and an approved request written before 1 December 2026 (no carry) work."""
+    rid = "youth/sub-002.edf"
+    service.store.update_record(cand.NOTES, cand.notes_key("E01", rid), "E01", lambda old: {
+        "schema": "electrotag.browse_notes", "schema_version": 1, "annotator_id": "E01", "recording_id": rid,
+        "dataset_id": "youth", "note": "", "rating": "maybe", "annotations": MARKS, "created_at": "2026-11-17T10:00:00",
+        "updated_at": "2026-11-17T10:05:00"})
+    _admin(service, "set_create", set_id="pilot", name="Pilot set")
+    key = cand.request_key("E01", rid)
+    service.store.update_record(cand.REQUESTS, key, "E01", lambda old: {
+        "schema": "electrotag.training_request", "schema_version": 1, "request_id": key, "annotator_id": "E01",
+        "recording_id": rid, "file_name": "sub-002.edf", "dataset_id": "youth", "status": "approved",
+        "rating": "maybe", "requested_at": "2026-11-17T10:06:00", "set_id": "pilot",
+        "decided_at": "2026-11-18T09:00:00", "decided_by": "ADMIN", "reason": "", "history": []})
+    service.store.assign("E01", [rid])
+    offered = _match(service, EXPERT, 2)["earlier_marks"]
+    assert offered["n_annotations"] == 2 and offered["marked_at"] == "2026-11-17T10:05:00"
+    shown = _admin(service, "training_request_marks_get", request_id=key)
+    assert shown["n_annotations"] == 2 and shown["rating_now"] == "maybe"
+
+
+def test_the_marks_carried_into_saved_work_are_recorded_as_such(service: StudyService) -> None:
+    rid = "youth/sub-001.edf"
+    request_id = _approved(service, rid)
+    _admin(service, "training_requests_decide", request_ids=[request_id], decision="approve", set_id="pilot")
+    service.store.assign("E01", [rid])
+    _expert(service, EXPERT, "browse_carry", recording_id=rid, choice="accept")
+    own = {"annotation_id": "own-mark-3", "label": "EMG-artifact", "onset_sample": 2000, "duration_samples": 100,
+           "channels": []}
+    try:
+        saved = service.call("submit", EXPERT, {"recording_id": rid, "mode": "standard", "context_id": "",
+                                                "annotations": [*MARKS, own], "sha256": f"{1:064x}",
+                                                "session": {"elapsed_s": 12.0}})
+    except ApiError as exc:  # pragma: no cover - shows why, if the save itself fails
+        raise AssertionError(exc.message) from exc
+    assert saved["saved"]
+    doc = json.loads(service.store.saved_document("E01", rid, "standard", ""))
+    carried = doc["session"]["context"]["from_browsing"]
+    assert carried["choice"] == "accept" and carried["n_carried"] == 2 and carried["n_marked"] == 2
+    assert carried["annotation_ids"] == ["carry-mark-1", "carry-mark-2"]
+    assert SECRET_NOTE not in json.dumps(doc), "the note never reaches the saved files"
+
+
+def test_work_without_marks_from_looking_says_nothing_of_them(service: StudyService) -> None:
+    rid = "youth/sub-003.edf"
+    service.store.assign("E01", [rid])
+    own = {"annotation_id": "own-mark-1", "label": "EMG-artifact", "onset_sample": 20, "duration_samples": 100,
+           "channels": []}
+    service.call("submit", EXPERT, {"recording_id": rid, "mode": "standard", "context_id": "", "annotations": [own],
+                                    "sha256": f"{3:064x}", "session": {"elapsed_s": 5.0}})
+    doc = json.loads(service.store.saved_document("E01", rid, "standard", ""))
+    assert "from_browsing" not in doc["session"]["context"]
+
+
+def test_the_study_team_sees_an_experts_marks_but_never_the_note(service: StudyService) -> None:
+    rid = "youth/sub-001.edf"
+    request_id = _approved(service, rid)
+    shown = _admin(service, "training_request_marks_get", request_id=request_id)
+    assert shown["recording_id"] == rid and shown["annotator_id"] == "E01" and shown["display_name"] == "An expert"
+    assert shown["manifest"]["fingerprint"]["hex"] == f"{1:064x}" and shown["status"] == "pending"
+    assert [a["annotation_id"] for a in shown["annotations"]] == ["carry-mark-1", "carry-mark-2"]
+    assert shown["rating_now"] == "yes" and shown["labels"] == {"EMG-artifact": 1, "Eye-blink-artifact": 1}
+    assert SECRET_NOTE not in json.dumps(shown)
+    _refused(lambda: _admin(service, "training_request_marks_get", request_id="nothing"), "no_request")
+    _refused(lambda: _admin(service, "training_request_marks_get"), "bad_request")
+    _refused(lambda: service.call("admin", EXPERT, {"op": "training_request_marks_get", "request_id": request_id}),
+             "forbidden")
+
+
+def test_looking_is_logged_in_a_visit_of_its_own(service: StudyService) -> None:
+    """Experts' browsing visits have mode browse; the log download leaves them out unless chosen by name."""
+    def mode_of(visit_id: str) -> str:
+        return next(v["mode"] for v in service.store.visit_records(None, 100) if v["visit_id"] == visit_id)
+
+    opened = service.call("visit_open", EXPERT, {"mode": "browse", "client": {}})
+    assert mode_of(opened["visit_id"]) == "browse"
+    log = service.store.visit_log(opened["visit_id"])
+    assert log["header"]["mode"] == "browse" and log["events"][0]["mode"] == "browse"
+    plain = service.call("visit_open", EXPERT, {"client": {}})
+    assert mode_of(plain["visit_id"]) == "standard"
+    refused = service.call("visit_open", ANNOTATOR, {"mode": "browse", "client": {}})
+    assert mode_of(refused["visit_id"]) == "standard", "only experts look for training recordings"
+    every = _admin(service, "logs_zip")
+    assert every["visits"] == 2, "the visits looking for training recordings only when chosen"
+    chosen = _admin(service, "logs_zip", modes=["browse"])
+    assert chosen["visits"] == 1
+    with zipfile.ZipFile(io.BytesIO(base64.b64decode(chosen["base64"]))) as z:
+        assert any(n.endswith("_browse.jsonl") for n in z.namelist())
+        assert "training recordings" in z.read("README.txt").decode()
 
 
 # ------------------------------------------------------------------ the artifact types training should cover

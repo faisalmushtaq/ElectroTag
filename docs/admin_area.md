@@ -920,12 +920,18 @@ dataset in use, from their own copy of the files, in the expert area's Find trai
 ("The expert area" below); unticking takes it back, and each change is in the audit log.
 Administrators may look through every dataset without being given it. What an expert marks, writes and
 rates while looking is theirs alone: it is never saved as study work, never exported, never in the
-results zip or an analysis, and the view is not recorded in the interaction log.
+results zip or an analysis. Looking is recorded in the interaction log in a visit of its own, of mode
+`browse`, because the expert works under other conditions than in study work: the activity analysis
+and the download of the logs leave those visits out unless they are asked for
+([interaction logs](interaction_logs.md), "Looking for training recordings").
 
 **Recordings the experts asked for**, below the reference sets in Training, lists the experts'
 requests, those waiting for a decision first (choose Approved, Declined or Every request to see the
 others), each with the recording, its dataset, who asked, their rating (Yes, Maybe or No) and the
-types of the marks they made while looking; their notes stay their own. Tick requests, choose a
+types of the marks they made while looking; their notes stay their own. **See on the EEG**, under
+the marks, opens the recording from this computer (its fingerprint is checked against the study's
+copy) with the expert's marks shown read only beside their rating, so that you can look at them before
+deciding; Close brings you back to Training. Tick requests, choose a
 training set from the list and press Approve into the set; the last choice of the list, A new
 training set…, asks for the new set's identifier and name and creates it as it approves. Decline
 declines the requests ticked, with a reason the expert sees if you give one. A declined request may be
@@ -934,7 +940,12 @@ made again.
 An approved recording waits in its set under **Awaiting annotation**, on the set's Recordings and
 references tab, with who asked for it and when it was approved. Give it to the experts to annotate
 properly (Giving out work), then add its reference as any other ("Recordings and references" above):
-once the set holds it, it leaves the list by itself. Take off the list takes it off sooner.
+once the set holds it, it leaves the list by itself. Take off the list takes it off sooner. An expert
+who marked the recording while looking does not have to mark it again: when they open it as their
+own work, they are asked once whether to accept those marks as they are (saved straight away, with the
+usual checks), edit them or start over. Their saved files then record which annotations came from
+looking (`context.from_browsing`, [file formats](file_formats.md)), and the activity analysis leaves
+those annotations out of its timings.
 
 **Artifact types that need training material**, also in Training, lists the types chosen in Study
 settings (under Training policy; the types on the number keys 1 to 9 until you choose), each with the
@@ -1115,7 +1126,8 @@ folders (docs/firebase.md).
 
 Interaction logs downloads the logs of the visits, each from signing in to signing out, as one zip
 file: every log when nothing is chosen, or those of the people ticked, of the kinds of session
-ticked (annotation, guided training, practice and assessment), of the visits begun between two days
+ticked (annotation, guided training, practice and assessment, and, only when ticked, experts looking
+for training recordings, whose visits are made under other conditions), of the visits begun between two days
 and of the visits that opened any of the recordings ticked. A visit chosen for a recording keeps all
 of its events, so that its log stays whole; each saved version's own share of the logs is in the
 results zip. Each log is the JSON Lines file of the [interaction logs guide](interaction_logs.md), under
@@ -1479,7 +1491,12 @@ waits. The marks, the note and the rating are saved for the expert a moment afte
 when they leave; until the study has them the marks are kept in this browser too, and come back the
 next time the recording is opened here. They are the expert's alone, never study work: another
 expert never sees them, the study team sees only the rating and the types of the marks with a
-request, and nothing of them is exported, analysed or recorded in the interaction log. To ask for
+request, and nothing of them is exported or analysed. Looking is logged in a visit of its own (mode
+`browse`), which the analyses of the logs leave out, and the expert's own visit notes only that they
+were looking. Once a recording they asked for is approved into a training set, its line says so, and
+the marks are offered back when the study team gives the expert the recording to annotate: opening
+it then asks whether to accept the marks as they are, edit them or start over, and the choice is
+kept. To ask for
 several recordings at once, tick them in the list (or tick the box at the top for every one shown)
 and press Ask for the chosen recordings.
 
