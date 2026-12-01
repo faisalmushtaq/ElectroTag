@@ -269,3 +269,26 @@ def test_a_new_registration_without_a_frequency_is_offered_to_no_one(service: St
     service.store.add_manifest(service.power_line.on_register(m, ADMIN))
     _refused(lambda: _admin(service, "assign", annotator_ids=["A02"], recording_ids=["youth/sub-007.edf"]),
              "power_line_unknown")
+
+
+def test_nothing_waits_for_the_frequency_while_the_study_fixes_the_notch_off(service: StudyService) -> None:
+    """The study team turned the notch filter off as a fixed rule: no one sees a notch, so the frequency is not
+    needed. Recordings are given out without it, and the admin area asks for nothing; once the notch is on again (or
+    no longer fixed), the frequency is needed again."""
+    _admin(service, "settings_update", settings={"filters": {"locked": True, "notch_enabled": False}})
+    assert not service.power_line.required
+    status = _admin(service, "power_line_status_get")
+    assert status["required"] is False and status["needed"] == 0 and len(status["recordings"]) == 3
+    assert _admin(service, "assign", annotator_ids=["A02"], recording_ids=["youth/sub-002.edf"])["added"] == 1
+    assert _admin(service, "browse_access_set", dataset_id="youth", annotator_id="E01", access=True)["grants"]
+    service.store.add_manifest(_manifest("youth/sub-006.edf", "youth", 6, MISSING))
+    head = next(h for h in service.datasets.heads() if h["recording_id"] == "youth/sub-006.edf")
+    assert not service.power_line.hidden_from_experts(head)
+    # Unlocked, or locked with the notch on: needed again for what is given out from then on.
+    _admin(service, "settings_update", settings={"filters": {"locked": False, "notch_enabled": False}})
+    assert service.power_line.required
+    _refused(lambda: _admin(service, "assign", annotator_ids=["A02"], recording_ids=["youth/sub-006.edf"]),
+             "power_line_unknown")
+    _admin(service, "settings_update", settings={"filters": {"locked": True, "notch_enabled": True}})
+    assert service.power_line.required and _admin(service, "power_line_status_get")["needed"] == 4
+    assert "youth/sub-002.edf" in {a.recording_id for a in service.store.assignments("A02")}, "given before: kept"

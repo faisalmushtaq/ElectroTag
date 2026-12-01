@@ -567,6 +567,12 @@ registered in it later without one in their eeg.json. A frequency from the eeg.j
 first, and registering a recording again keeps a frequency you chose for it when its eeg.json still
 gives none. Every choice is written to the audit log.
 
+While the study fixes the notch filter off for everyone (Study settings, Display filters: the notch
+filter unticked with Fix these filters for every annotator), no one sees a notch, so the frequency is
+not needed: recordings are given out without one, the notice stays away, and the card says so while
+still listing the recordings without one, so that you can find their frequency beforehand. Once the
+notch filter is on again, or no longer fixed, recordings without a frequency wait for one again.
+
 Recordings registered before 1 December 2026, when ElectroTag began reading the frequency, are
 listed as not looked for yet, and the notice asks you to choose their folder again. What was given
 out before then stays given: their assignments, and the datasets experts were given to look

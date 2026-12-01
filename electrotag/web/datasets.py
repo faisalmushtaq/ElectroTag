@@ -950,7 +950,7 @@ class Datasets:
                 skipped.append({"recording_id": r, "reason": "not_registered"})
             elif heads[r]["retired"]:
                 skipped.append({"recording_id": r, "reason": "retired"})
-            elif heads[r].get("power_line", "known") != "known":  # until its notch filter's frequency is known
+            elif self.service.power_line.blocks(heads[r]):  # until its notch filter's frequency is known
                 skipped.append({"recording_id": r, "reason": "power_line_unknown"})
             else:
                 live.append(r)

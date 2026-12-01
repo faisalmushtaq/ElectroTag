@@ -31,6 +31,11 @@ export function givenText(r) {
 /** The summary above the list. */
 export function summaryText(status) {
   const c = (status && status.counts) || {};
+  if (status && status.required === false) {
+    const left = (status.recordings || []).length;
+    return 'The study fixes the notch filter off for everyone (Study settings, Display filters), so no one needs a power-line frequency and recordings are given out without one.'
+      + (left ? ` ${plural(left, 'recording')} ${left === 1 ? 'has' : 'have'} none yet: that matters again only if the notch filter is turned on, and you can find ${left === 1 ? 'it' : 'them'} beforehand below.` : '');
+  }
   const n = (status && status.needed) || 0;
   if (!n) return 'Every recording\'s power-line frequency is known: each one\'s notch filter is set at it.';
   const parts = [];
@@ -139,7 +144,7 @@ export function powerLineCard(section) {
     if ((s.datasets || []).some((d) => d.dataset_id === keep)) dataset.value = keep;
     dataset.dispatchEvent(new Event('change'));
     const defaults = h('div.row.wrap.controls', {}, h('span', {}, 'Default for a dataset:'), dataset, defaultHz, defaultBtn);
-    if (!s.needed) { body.append(h('details.power-line-defaults', {}, h('summary', {}, 'Defaults for datasets'), h('p.caption', {}, 'A dataset\'s default is the frequency of its recordings registered without one in their eeg.json.'), defaults)); return; }
+    if (!(s.recordings || []).length) { body.append(h('details.power-line-defaults', {}, h('summary', {}, 'Defaults for datasets'), h('p.caption', {}, 'A dataset\'s default is the frequency of its recordings registered without one in their eeg.json.'), defaults)); return; }
     table = dataTable([
       { title: 'Recording', sort: (r) => r.recording_id, render: (r) => h('span', {}, recordingName(r.recording_id, r.file_name), h('span.caption.block', {}, r.dataset_name || r.scope)) },
       { title: 'Power-line frequency', sort: (r) => r.state, render: (r) => h('span.caption', {}, stateText(r)) },

@@ -129,6 +129,7 @@ def test_the_study_sends_the_map_settings_and_keeps_the_positions(tmp_path: Path
         # added with the positions of an electrodes.tsv
         m = copy.deepcopy(manifest)
         m["electrode_positions"] = {"source": "file", "points": {"Cz": [0.0, 0.0], "Oz": [0.0, -1.0]}}
+        m["power_line"] = {"hz": 50, "source": "eeg_json", "value": None}  # its EDF file has no eeg.json
         r = admin.admin_ok("recordings_register", {"scope": "study", "manifests": [m]})
         assert r["added"] == [m["recording_id"]]
         rec = {x["recording_id"]: x for x in admin.admin_ok("recordings_list", {"scope": "study"})["recordings"]}

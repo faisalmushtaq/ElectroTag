@@ -15,8 +15,10 @@ Recordings, Power-line frequency: choose the recordings' folder again so that th
 their eeg.json (checked against the fingerprints kept at registration), or choose 50 or 60 Hz for
 some recordings or as a dataset's default. Recordings registered before this change are listed
 there to be looked for, and a notice at the top of the admin area says so at each sign-in; what was
-given out before stays given, with the study's notch setting until the frequency is found. On
-Firebase, deploy the functions and the application again.
+given out before stays given, with the study's notch setting until the frequency is found. While
+the study fixes the notch filter off for everyone, nothing waits for the frequency.
+`electrotag-web register --power-line 50` (or 60) gives a frequency to the recordings whose eeg.json
+has none. On Firebase, deploy the functions and the application again.
 
 The marks an expert makes while looking for training recordings are now kept for them once the
 recording is approved into a training set. When the expert opens that recording as their own work,

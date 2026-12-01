@@ -1136,6 +1136,9 @@ to 3 each (in the order of `ch_names` once stored); the browser adds it from the
 answer to "Electrode positions" (docs/admin_area.md, "Adding recordings from this computer"), and
 `electrotag web register` leaves it out.
 
+`electrotag-web register --power-line 50` (or 60) gives that frequency (`"source": "command"`) to the
+recordings whose eeg.json gives none; a dataset's default applies there too.
+
 `power_line` is the recording's power-line frequency as its BIDS eeg.json gives it
 (`PowerLineFrequency`, merged as BIDS inherits sidecars): `{"hz": 50 | 60 | null, "source": "eeg_json" |
 "none", "value": null | text}`, `value` being what the sidecar said when the notch filter cannot use it
@@ -1167,7 +1170,9 @@ ElectroTag installed.
 Each recording's notch filter is set at its power-line frequency, 50 or 60 Hz (`power_line` in the stored
 manifest, above; `power_line_hz` in the Manifest). A recording whose frequency is not known (`missing`: its
 eeg.json gave none the notch filter can use; `unchecked`: registered before 1 December 2026) is given to no
-one: `assign`, `tasks_preview_get` and `tasks_create`, `task_update` with `add_annotator`, `problem_reassign`,
+one while the frequency is needed, that is unless the study fixes the notch filter off for everyone
+(`filters.locked` with `notch_enabled` false; then `power_line_status_get` answers `"required": false` and
+`"needed": 0`, and nothing below is refused or left out): `assign`, `tasks_preview_get` and `tasks_create`, `task_update` with `add_annotator`, `problem_reassign`,
 `programme_set` (for any recording of the set) and `browse_access_set` (for any recording in use of the
 dataset, when giving it) refuse with 409 `power_line_unknown`, `{"error", "message", "recording_ids": [at
 most 200], "n"}`, when they name one. `assign` with `"all": true` leaves them out and says how many
@@ -1182,7 +1187,7 @@ written again).
 
 | Operation | Request body | Response | Kind |
 |---|---|---|---|
-| `power_line_status_get` | `{}` | `{"recordings": [{"scope", "recording_id", "file_name", "relative_path", "dataset_id", "dataset_name", "state": "missing" \| "unchecked", "legacy", "value", "retired", "assigned": n, "browsed": bool, "eeg_json_chain": [paths], "eeg_json_fingerprints": {role: {"path", "sha256"}}, "data_file": {"path", "size"}, "checked_at"}], "counts": {"known", "missing", "unchecked"}, "needed": n, "datasets": [{"dataset_id", "name", "default_hz": 50 \| 60 \| null}], "frequencies": [50, 60]}`: the recordings whose frequency is not known, with what the browser needs to find them in a folder | read |
+| `power_line_status_get` | `{}` | `{"recordings": [{"scope", "recording_id", "file_name", "relative_path", "dataset_id", "dataset_name", "state": "missing" \| "unchecked", "legacy", "value", "retired", "assigned": n, "browsed": bool, "eeg_json_chain": [paths], "eeg_json_fingerprints": {role: {"path", "sha256"}}, "data_file": {"path", "size"}, "checked_at"}], "counts": {"known", "missing", "unchecked"}, "needed": n (0 while not required), "required": bool, "datasets": [{"dataset_id", "name", "default_hz": 50 \| 60 \| null}], "frequencies": [50, 60]}`: the recordings whose frequency is not known, with what the browser needs to find them in a folder | read |
 | `power_line_set` | `{"items"?: [{"scope"?: "study", "recording_id", "hz": 50 \| 60}], "dataset_id"?, "default_hz"?: 50 \| 60 \| null}` | `{"changed": [recording IDs], "dataset_default": null \| {"dataset_id", "default_hz"}, …as power_line_status_get}`: the frequency chosen for some recordings (`"source": "admin"`), and/or a dataset's default (kept in its record as `power_line_default`), which its recordings without a frequency take now and those registered later without one take then (`"source": "dataset_default"`). 400 `bad_request` for another frequency or neither; 404 `unknown_recording`, `unknown_dataset`. Audited | **save** |
 | `power_line_check` | `{"items": [{"scope"?, "recording_id", "found": bool, "value"?: the merged eeg.json's PowerLineFrequency, "sidecars": [{"path", "sha256"}]}]}` (at most 5000) | `{"results": [{"recording_id", "scope", "state", "result": "found" \| "not_found" \| "already" \| "sidecar_changed", "hz"?, "value"?, "message"?}], …as power_line_status_get}`: what the browser read from the recordings' folder chosen again. A sidecar whose path was kept at registration must have the same SHA-256 (`sidecar_changed` otherwise, the recording left as it was); a frequency from the eeg.json or chosen by the study team stays (`already`); without one the dataset's default is taken, or the recording stays `missing`, now checked. Audited | **save** |
 

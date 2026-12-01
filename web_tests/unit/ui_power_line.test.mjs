@@ -82,6 +82,9 @@ test('the card says where each recording stands and what a check found', () => {
   assert.equal(givenText({ assigned: 2, browsed: true }), 'given to 2 people, in a dataset experts look through: kept');
   assert.equal(givenText({ assigned: 0 }), '');
   assert.match(summaryText({ needed: 0 }), /Every recording/);
+  // the study fixes the notch filter off for everyone: nothing is needed, and the list is there to fill beforehand
+  assert.match(summaryText({ needed: 0, required: false, recordings: [{}, {}] }), /fixes the notch filter off for everyone.*2 recordings have none yet/);
+  assert.doesNotMatch(summaryText({ needed: 0, required: false, recordings: [] }), /none yet/);
   const s = summaryText({ needed: 3, counts: { unchecked: 2, missing: 1 } });
   assert.match(s, /^3 recordings have no power-line frequency yet \(2 recordings registered before/);
   assert.match(s, /stays given/);

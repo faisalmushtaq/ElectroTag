@@ -267,9 +267,9 @@ def test_assignments_and_programmes(client: TestClient, admin: Api, recordings: 
     assert {i["annotator_id"] for i in everyone} == {"A01", "A02", "T01"}
     admin.admin_ok("user_add", {"annotator_id": "A03"})
     r = admin.admin_ok("assign", {"annotator_ids": ["A03"], "recording_ids": [SUB1, SUB2], "mode": "standard"})
-    assert r == {"added": 2, "already": 0, "retired": 0}
+    assert r == {"added": 2, "already": 0, "retired": 0, "power_line_unknown": 0}
     assert admin.admin_ok("assign", {"annotator_ids": ["A03", "A01"], "recording_ids": [SUB1]}) == {
-        "added": 0, "already": 2, "retired": 0}
+        "added": 0, "already": 2, "retired": 0, "power_line_unknown": 0}
     admin.admin_error("assign", {"annotator_ids": ["A03"], "recording_ids": ["nope.vhdr"]}, 404, "unknown_recording")
     admin.admin_error("assign", {"annotator_ids": ["Z99"], "all": True}, 404, "unknown_user")
     admin.admin_error("assign", {"annotator_ids": [], "all": True}, 400, "bad_request")
@@ -279,8 +279,8 @@ def test_assignments_and_programmes(client: TestClient, admin: Api, recordings: 
                                  "context_id": "example"}, 404, "unknown_recording")  # not in the set's scope
     # a retired recording is offered for no new assignments
     admin.admin_ok("recording_update", {"scope": "study", "recording_id": SUB3, "retired": True})
-    assert admin.admin_ok("assign", {"annotator_ids": ["A03"], "all": True}) == {"added": 0, "already": 2,
-                                                                                  "retired": 1}
+    assert admin.admin_ok("assign", {"annotator_ids": ["A03"], "all": True}) == {
+        "added": 0, "already": 2, "retired": 1, "power_line_unknown": 0}
     a03_items = admin.admin_ok("assignments_list", {"annotator_id": "A03"})["items"]
     assert [i["recording_id"] for i in a03_items] == [SUB1, SUB2]
     # training assignments of a set's own recordings

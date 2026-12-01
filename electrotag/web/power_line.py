@@ -10,7 +10,10 @@ manifest's ``power_line``; :func:`electrotag.web.manifest.power_line_state` says
 * ``unchecked``: registered before ElectroTag read it (1 December 2026), so not yet looked for.
 
 A recording is given to no one (an assignment, a task, a hand-out, a training programme, or an expert's dataset to look
-through) until its frequency is known: :meth:`PowerLine.require_known` refuses with 409 ``power_line_unknown``, and a
+through) until its frequency is known, unless the study fixes the notch filter off for everyone
+(``filters.locked`` with ``notch_enabled`` false: :attr:`PowerLine.required` is false), when no one sees a notch
+filter and the frequency is not needed; nothing is refused, left out or asked about then, and it is again once the
+notch is on or not fixed. :meth:`PowerLine.require_known` refuses with 409 ``power_line_unknown``, and a
 choice of "all" recordings, or a hand-out, leaves the others out with the reason ``power_line_unknown``. What was given
 before stays given: recordings registered before 1 December 2026 (``power_line_legacy``) keep their assignments, and
 experts keep looking through them; the notch filter of a recording whose frequency is not known is the study's setting,
@@ -80,10 +83,23 @@ class PowerLine:
         audit.record(self.store, user.annotator_id, op, summary, details)
 
     # ------------------------------------------------------------- what blocks giving recordings out
-    @staticmethod
-    def unknown(manifests: Iterable[dict[str, Any]]) -> list[str]:
-        """The recording IDs among ``manifests`` whose power-line frequency is not known yet."""
+    @property
+    def required(self) -> bool:
+        """False while the study fixes the notch filter off for everyone (Study settings, Display filters: the notch
+        unticked with Fix these filters): no one sees a notch, so recordings are given out without a frequency."""
+        f = self.service.settings.filters
+        return not (bool(f.locked) and not bool(f.notch_enabled))
+
+    def unknown(self, manifests: Iterable[dict[str, Any]]) -> list[str]:
+        """The recording IDs among ``manifests`` whose power-line frequency is not known yet ([] while it is not
+        :attr:`required`)."""
+        if not self.required:
+            return []
         return [m["recording_id"] for m in manifests if power_line_hz(m) is None]
+
+    def blocks(self, head: dict[str, Any]) -> bool:
+        """A head row (:meth:`Store.manifest_heads`) that cannot be given out yet for want of a frequency."""
+        return self.required and head.get("power_line", "known") != "known"
 
     @staticmethod
     def error(rids: list[str], doing: str) -> ApiError:
@@ -105,15 +121,14 @@ class PowerLine:
     def require_dataset(self, dataset_id: str, doing: str) -> None:
         """Refuse when any recording in use of a study dataset lacks a power-line frequency (by its head row)."""
         missing = [h["recording_id"] for h in self.service.datasets.heads()
-                   if h["dataset_id"] == dataset_id and not h["retired"] and h.get("power_line") != "known"]
+                   if h["dataset_id"] == dataset_id and not h["retired"] and self.blocks(h)]
         if missing:
             raise self.error(missing, doing)
 
-    @staticmethod
-    def hidden_from_experts(head: dict[str, Any]) -> bool:
+    def hidden_from_experts(self, head: dict[str, Any]) -> bool:
         """A recording registered since 1 December 2026 without a known frequency: not offered to experts to look
         through until it is. Those registered before stay offered (they may have been looked at already)."""
-        return head.get("power_line") != "known" and not head.get("power_line_legacy", True)
+        return self.blocks(head) and not head.get("power_line_legacy", True)
 
     # ------------------------------------------------------------- the dataset's default
     def dataset_default(self, dataset_id: str | None) -> int | None:
@@ -124,16 +139,11 @@ class PowerLine:
         """A manifest being registered (``old``: the one it replaces). A recording registered before 1 December 2026
         stays one (``legacy``); without a frequency from its eeg.json, it keeps one the study team chose for it, or
         takes its dataset's default; a manifest from a browser older than this keeps the old one's."""
+        m = keep_on_register(m, old)
         pl = m.get("power_line")
         if not isinstance(pl, dict):
-            return {**m, "power_line": copy.deepcopy(old["power_line"])} if old is not None and isinstance(
-                old.get("power_line"), dict) else m
-        if old is not None and power_line_legacy(old):
-            pl = {**pl, "legacy": True}
-        if pl.get("hz") is None and old is not None and power_line_hz(old) is not None and (
-                old.get("power_line") or {}).get("source") in ("admin", "dataset_default"):
-            pl = {**copy.deepcopy(old["power_line"]), "legacy": bool(pl.get("legacy")), "value": pl.get("value")}
-        elif pl.get("hz") is None and m.get("scope") == SCOPE_STUDY:
+            return m
+        if pl.get("hz") is None and m.get("scope") == SCOPE_STUDY:
             hz = self.dataset_default(dataset_of(m) or DEFAULT_DATASET_ID)
             if hz is not None:
                 pl = {**pl, "hz": hz, "source": "dataset_default", "set_by": user.annotator_id,
@@ -184,8 +194,11 @@ class PowerLine:
         defaults = [{"dataset_id": d["dataset_id"], "name": d.get("name", ""),
                      "default_hz": usable_hz(d.get("power_line_default"))}
                     for d in self.service.datasets.all_datasets() if d.get("state", "active") != "removed"]
-        return {"recordings": rows, "counts": counts, "needed": len(rows), "datasets": defaults,
-                "frequencies": list(POWER_LINE_HZ)}
+        required = self.required
+        # ``needed`` is what blocks giving recordings out (and what the admin area's notice counts): none while the
+        # study fixes the notch filter off; the recordings are still listed, to find their frequency beforehand.
+        return {"recordings": rows, "counts": counts, "needed": len(rows) if required else 0, "required": required,
+                "datasets": defaults, "frequencies": list(POWER_LINE_HZ)}
 
     def _manifests(self, items: Any, what: str) -> list[tuple[dict[str, Any], dict[str, Any]]]:
         if not isinstance(items, list) or not items or len(items) > MAX_ITEMS:
@@ -315,4 +328,29 @@ class PowerLine:
         return {"results": results, **self.op_power_line_status_get(user, {})}
 
 
-__all__ = ["MAX_ITEMS", "READS", "WRITES", "PowerLine"]
+def keep_on_register(m: dict[str, Any], old: dict[str, Any] | None) -> dict[str, Any]:
+    """A manifest registered again (``old``: the one it replaces), from the admin area or the command line: a recording
+    registered before 1 December 2026 stays one (``legacy``); without a frequency from its eeg.json, it keeps one chosen
+    for it before; a manifest from a browser older than this keeps the old one's ``power_line``."""
+    pl = m.get("power_line")
+    old_pl = old.get("power_line") if old is not None and isinstance(old.get("power_line"), dict) else None
+    if not isinstance(pl, dict):
+        return {**m, "power_line": copy.deepcopy(old_pl)} if old_pl is not None else m
+    if old is not None and power_line_legacy(old):
+        pl = {**pl, "legacy": True}
+    if pl.get("hz") is None and old_pl is not None and power_line_hz(old) is not None and old_pl.get("source") in (
+            "admin", "dataset_default", "command"):
+        pl = {**copy.deepcopy(old_pl), "legacy": bool(pl.get("legacy")), "value": pl.get("value")}
+    return {**m, "power_line": pl}
+
+
+def with_default(m: dict[str, Any], hz: int | None, source: str = "command") -> dict[str, Any]:
+    """``m`` with the frequency ``hz`` (50 or 60) when it has none of its own (``electrotag-web register
+    --power-line``, and the demonstration, whose simulated recordings carry 50 Hz mains)."""
+    if hz is None or power_line_hz(m) is not None:
+        return m
+    pl = m.get("power_line") if isinstance(m.get("power_line"), dict) else {"value": None}
+    return {**m, "power_line": {**pl, "hz": _hz(hz, "the power-line frequency"), "source": source}}
+
+
+__all__ = ["MAX_ITEMS", "READS", "WRITES", "PowerLine", "keep_on_register", "with_default"]
