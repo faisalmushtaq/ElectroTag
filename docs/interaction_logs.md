@@ -121,7 +121,7 @@ line. Lines are written as they happen, so a log survives a crash up to its last
 event; the last line may then be cut short, which the analysis reports and skips.
 
 The **first line** is the header: `type` (`"header"`), `schema`
-(`"electrotag.interaction_log"`), `schema_version` (`"1.2.0"`), `started_at`
+(`"electrotag.interaction_log"`), `schema_version` (`"1.3.0"`), `started_at`
 (local time with its UTC offset), `visit_id`, `annotator_id`, `mode`
 (`guided` for a visit of the training programme, `standard` for any other, or
 `browse` for an expert looking for training recordings), `context_id` and
@@ -145,9 +145,14 @@ given), and a change to the training programme during the visit is a
 in to visits of mode `standard` with `programme` false, though they stay
 enrolled in its set.
 
-Logs of `schema_version` `"1.1.0"` differ in three ways: `programme`, the `guided` mode and the `reference_set` stayed in
-the header of every visit of a trainee still enrolled, after the programme was
-finished too; `recording_opened` has no `context_id`, so each recording's
+Logs of `schema_version` `"1.2.0"` differ in three ways: their `visit_started`
+also carries `mode`, `choose_recording` (always true), `reference_set` and
+`assessment_kind` (always empty), copies of the header from the desktop
+application's time; a visit that ended normally can close with two `log_closed`
+lines, the page's and the study's; and `error` and `log_problem` never appear.
+Logs of `schema_version` `"1.1.0"` differ in these ways too, and in three more:
+`programme`, the `guided` mode and the `reference_set` stayed in the header of
+every visit of a trainee still enrolled, after the programme was finished too; `recording_opened` has no `context_id`, so each recording's
 reference set is taken from the header; and there are no `context_changed`
 events. `electrotag activity` reads them as before.
 
@@ -157,7 +162,16 @@ browser's logs apart from the desktop application's, and every log has come from
 the browser since the desktop application was retired, so version 1.1.0 leaves it
 out. Nothing else changed, and `electrotag activity` reads both versions alike.
 
-**Every other line** is an event with these fields, followed by the event's own:
+**Every other line** is one event: a JSON object whose `type` names the kind of
+event, once, with the fields every event has (below) and the event's own fields
+beside them. For example, a key press while a recording is open:
+
+```json
+{"seq": 42, "t": 83.412, "wall": "2026-12-01T10:15:02.118+00:00", "type": "key", "recording": "sub-001/eeg/sub-001_task-rest_eeg.vhdr", "window_no": 1, "key": "1", "modifiers": [], "widget": "canvas", "auto_repeat": false}
+```
+
+Every event has `seq`, `t`, `wall` and `type`, including the ones that open and
+close a visit; `recording` and `window_no` are there while a recording is open:
 
 | Field | Meaning |
 |---|---|
@@ -170,8 +184,12 @@ out. Nothing else changed, and `electrotag activity` reads both versions alike.
 
 ### Event kinds
 
-**The visit.** `visit_started` (mode, whether the annotator chose the
-recording and reference set);
+Each kind below is named by its `type`, followed in brackets by its own fields.
+
+**The visit.** `visit_started` (the first event, with `t` 0, written by the
+study when the person signs in; it has no fields of its own, since what the
+visit is for is in the header and each recording's own mode and reference set
+in its `recording_opened`);
 `context_changed` (since schema 1.2.0: the training programme changed during
 the visit; `programme` and `reference_set` as the header would now give them,
 `previous` with the two as they were, `change`: `programme_completed`,
@@ -183,10 +201,28 @@ appear twice, when it was made and when the person saw it);
 `questionnaire_answered` (since 30 October 2026: the sign-up
 questionnaire was saved, at the first sign-in or when the answers were changed
 from the home page; `n_answered`, the number of questions answered, and nothing
-of the answers); `log_closed`
-(`reason`: `sign_out` or `page_closed`);
-`error` (an unexpected error, with its details); `log_problem` (something the
-logger itself could not record).
+of the answers; it appears only in a visit in which the person saved the
+questionnaire, and the log is paused while its page is open, so opening it and
+leaving without saving leaves nothing); `log_closed` (the last line, written
+once, by the study, when the visit ends: `reason`, `sign_out`, `page_closed`, or
+`browsing_left` for a visit looking for training recordings; the page sends the
+events it has not sent yet with the request that closes the visit, so they come
+before it; a visit whose page stopped without closing, after a crash or a lost
+connection, has no `log_closed`);
+`error` (since schema 1.3.0: an unexpected error on the page, a fault in
+ElectroTag rather than anything the person did: `kind` (`error`, or
+`unhandled_rejection` for a failure nothing caught), `name` (such as
+`TypeError`), `message` (at most 200 characters, with anything shaped like an
+email address replaced by `[email]`), and `file`, `line` and `column` where it
+happened, when known; at most 20 in a visit);
+`log_problem` (since schema 1.3.0: the log itself is missing something;
+`problem` `events_lost` with `lost`, how many events never reached the study
+and why (`study_unreachable`: more than 5000 waited while the study could not be
+reached, and the oldest were dropped; `not_sent`: the last events could not be
+sent as the page closed or the person signed out), and `lost_in`, the visit they
+belonged to. Events lost as a visit ends are kept in the browser and logged at
+the start of that person's next visit in the same browser, so this event can
+name an earlier visit).
 
 **Recordings.** `recording_loading` (`recording_id`); `recording_opened`
 (`session_id`, `mode`, `context_id` (the reference set the recording

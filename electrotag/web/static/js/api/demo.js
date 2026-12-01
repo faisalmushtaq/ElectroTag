@@ -1338,7 +1338,7 @@ export class DemoBackend {
     const context_id = programme ? TRAINING_SET.set_id : mode !== 'standard' ? String((body && body.context_id) || '') : '';
     this.visits.set(visit_id, {
       header: { visit_id, annotator_id: aid, started_at, mode, context_id, programme, browser: body && body.client },
-      events: [{ seq: 1, t: 0, wall: started_at, type: 'visit_started', mode }], closed: null,
+      events: [{ seq: 1, t: 0, wall: started_at, type: 'visit_started' }], closed: null,
     });
     this._admin.visitOpened({ visit_id, annotator_id: aid, mode, context_id, started_at, closed_at: null, n_events: 1 });
     return { visit_id, logging };
@@ -1351,7 +1351,7 @@ export class DemoBackend {
     if (!Array.isArray(events) || events.length > 2000) throw new ApiError(400, 'bad_request', 'events must be a list of at most 2000 events');
     let received = 0;
     for (const e of events) {
-      if (!e || typeof e.type !== 'string' || !/^[a-z0-9_]+$/.test(e.type) || typeof e.t !== 'number' || !Number.isFinite(e.t) || e.t < 0) continue;
+      if (!e || typeof e.type !== 'string' || !/^[a-z0-9_]+$/.test(e.type) || /^(visit_started|log_closed)$/.test(e.type) || typeof e.t !== 'number' || !Number.isFinite(e.t) || e.t < 0) continue;
       const { password, token, ...rest } = e; // eslint-disable-line no-unused-vars
       v.events.push({ ...rest, seq: v.events.length + 1 });
       received += 1;
@@ -1359,9 +1359,10 @@ export class DemoBackend {
     return { received, skipped: events.length - received };
   }
 
-  async closeVisit(visitId, reason) {
+  async closeVisit(visitId, reason, { events = [] } = {}) {
     const v = this.visits.get(visitId);
     if (v && !v.closed) {
+      if (events.length) await this.sendEvents(visitId, events);
       v.closed = { reason: String(reason || 'closed').slice(0, 200), at: nowLocalIso() };
       v.events.push({ seq: v.events.length + 1, t: v.events[v.events.length - 1].t, wall: v.closed.at, type: 'log_closed', reason: v.closed.reason });
       this._admin.visitClosed(visitId, v.events.length);

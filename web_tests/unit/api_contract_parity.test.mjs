@@ -67,8 +67,8 @@ export const ALLOWED = [
   ['my results', 'files\\[\\]\\.text', 'any', "the files as each side writes them: the sandbox's annotations, session and sidecar say that it is a demonstration; the events.tsv is compared on its own"],
   ['.*', '(.*\\.)?corrected_at', 'type', 'times: each side stamps its own'],
   ['.*', '(.*\\.)?corrected_from\\.annotations_sha256', 'type', 'the checksum of the saved _annotations.json file, which only the server writes'],
-  ['expert replay_events_get.*', 'events\\[\\]\\.(t|wall|choose_recording|reference_set|assessment_kind)', 'any',
-    "the visit's log as each side keeps it: the server writes the desktop's visit_started and times log_closed by its clock"],
+  ['expert replay_events_get.*', 'events\\[\\]\\.(t|wall)', 'any',
+    "the visit's log as each side keeps it: each times visit_started and log_closed by its own clock"],
 
   ['admin contacts_download', 'csv', 'numbers', 'the contacts list gives the time of each change, which each side stamps'],
   ['admin audit.*', 'next', 'type', "the cursor of the next page is each side's own: the server's row number, the sandbox's place in its list"],

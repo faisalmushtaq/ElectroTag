@@ -73,7 +73,6 @@ export class HttpBackend {
     this.kind = 'server';
     this.signInWith = 'id';
     this.eventFlushMs = 4000;
-    this.writesVisitStart = true; // the visit_started event is written when the visit opens
     this.server = normaliseServer(server);
     this.base = `${this.server}/api/v1`;
     this.health = health;
@@ -229,8 +228,9 @@ export class HttpBackend {
     return this._request('POST', `/visits/${encodeURIComponent(visitId)}/events`, { events }, { keepalive });
   }
 
-  closeVisit(visitId, reason, { keepalive = false } = {}) {
-    return this._request('POST', `/visits/${encodeURIComponent(visitId)}/close`, { reason }, { keepalive });
+  /** The study writes log_closed after `events`, the last ones not sent yet. */
+  closeVisit(visitId, reason, { keepalive = false, events = [] } = {}) {
+    return this._request('POST', `/visits/${encodeURIComponent(visitId)}/close`, { reason, events }, { keepalive });
   }
 
   // ------------------------------------------------------------- administration

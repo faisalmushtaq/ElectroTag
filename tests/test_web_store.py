@@ -226,6 +226,27 @@ def test_an_administrators_change_of_programme_is_noted_in_the_open_visits(servi
     assert service.visits.context_changed("A02", None, None, by="ADMIN") == 0
 
 
+def test_the_study_writes_the_first_and_last_lines_of_a_visit_once(service: StudyService) -> None:
+    """visit_started marks only the moment the visit began; log_closed is written once, by the study, after the
+    last events, which the page may send with the closing request; the page's own copies of either are skipped
+    (docs/interaction_logs.md, "File format")."""
+    store = service.store
+    v = service.call("visit_open", A01, {"client": {}})["visit_id"]
+    r = service.call("visit_events", A01, {"visit_id": v, "events": [
+        {"t": 1.0, "type": "key", "key": "1"}, {"t": 1.5, "type": "visit_started"},
+        {"t": 2.0, "type": "log_closed", "reason": "sign_out"}]})
+    assert r == {"received": 1, "skipped": 2}
+    service.call("visit_close", A01, {"visit_id": v, "reason": "sign_out", "events": [
+        {"t": 3.0, "type": "key", "key": "2"}, {"t": 3.5, "type": "log_closed", "reason": "sign_out"},
+        {"type": "no_time"}]})
+    service.call("visit_close", A01, {"visit_id": v, "reason": "again"})  # closing twice does nothing
+    events = store.visit_log(v)["events"]
+    assert [e["type"] for e in events] == ["visit_started", "key", "key", "log_closed"]
+    assert set(events[0]) == {"seq", "t", "wall", "type"} and events[0]["t"] == 0.0
+    closed = events[-1]
+    assert closed["reason"] == "sign_out" and closed["seq"] == 4 and closed["t"] >= 3.0 and closed["wall"]
+
+
 def test_each_visit_keeps_an_index_of_the_recordings_it_opened(service: StudyService, study: Path) -> None:
     store = service.store
     v = service.call("visit_open", A01, {"client": {"user_agent": "pytest"}})["visit_id"]

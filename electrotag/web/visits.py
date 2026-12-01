@@ -7,8 +7,10 @@ files store writes them as ``interaction_logs/annotator-<ID>/<time>_<mode>.jsonl
 Firestore store keeps them as documents until ``electrotag-web export`` writes the same files.
 Either way ``electrotag-activity`` reads them like desktop logs.
 
-Only what the browser sends is recorded, apart from ``visit_started`` and ``log_closed``. Fields
-that could hold a password or a sign-in token are dropped, whatever the browser sends.
+Only what the browser sends is recorded, apart from ``visit_started`` and ``log_closed``, which only the study
+writes (once each; the browser's own are skipped), and the ``context_changed`` events of an administrator's change.
+The browser may send its last events with the request that closes the visit, so that none arrives after the
+closing line. Fields that could hold a password or a sign-in token are dropped, whatever the browser sends.
 
 The part of these logs that belongs to each saved version of a recording is also kept beside that
 version's result files (electrotag/web/recording_logs.py); on the ElectroTag server it is brought up to
@@ -42,6 +44,8 @@ MAX_EVENT_BYTES = 16 * 1024
 #: Events that end a recording's segment, after which its saved version's log is brought up to date.
 SEGMENT_ENDS = {"recording_finished", "closed_without_saving"}
 DROPPED = {"password", "token", "id_token", "authorization", "seq"}
+#: The lines only the study writes: the visit's first event and its closing line, each once.
+WRITTEN_BY_SERVER = {"visit_started", "log_closed"}
 #: A visit still open after this long is taken to have ended without closing (a page that crashed).
 OPEN_VISIT_S = 24 * 3600
 
@@ -59,6 +63,34 @@ def _clean(value: Any, depth: int = 0) -> Any:
     if isinstance(value, list):
         return [_clean(v, depth + 1) for v in value[:1000]]
     return str(value)[:200]
+
+
+def _checked(events: Any) -> tuple[list[dict[str, Any]], int]:
+    """The events of a batch that can be kept (``type``, ``t``, ``wall`` and their own fields, cleaned), and how
+    many were skipped. A batch that is not a list of at most :data:`MAX_EVENTS` is refused."""
+    if not isinstance(events, list) or len(events) > MAX_EVENTS:
+        raise ApiError(400, "bad_request", f"events must be a list of at most {MAX_EVENTS} events")
+    clean = []
+    skipped = 0
+    for e in events:
+        if not isinstance(e, dict) or not isinstance(e.get("type"), str) or not TYPE_RE.match(e["type"]):
+            skipped += 1
+            continue
+        t = e.get("t")
+        if isinstance(t, bool) or not isinstance(t, (int, float)) or not math.isfinite(t) or t < 0:
+            skipped += 1
+            continue
+        if e["type"] in WRITTEN_BY_SERVER:
+            skipped += 1  # the study writes the visit's first and last lines itself
+            continue
+        rest = _clean({k: x for k, x in e.items() if k not in ("t", "wall", "type")})
+        wall = e.get("wall") if isinstance(e.get("wall"), str) and len(e["wall"]) <= 40 else now_local_iso()
+        ev = {"t": round(float(t), 4), "wall": wall, "type": e["type"], **rest}
+        if len(json.dumps(ev)) > MAX_EVENT_BYTES:
+            skipped += 1
+            continue
+        clean.append(ev)
+    return clean, skipped
 
 
 class Visits:
@@ -109,9 +141,9 @@ class Visits:
             "browser": client,
         }
         self.store.visit_open(visit_id, user.annotator_id, mode, header["context_id"], header, started)
-        self.store.visit_append(visit_id, [{"t": 0.0, "wall": header["started_at"], "type": "visit_started",
-                                            "mode": mode, "choose_recording": True, "reference_set": context_id,
-                                            "assessment_kind": ""}])
+        # only the moment the visit began: what it is for is in the header, and each recording's own mode and
+        # reference set in its recording_opened
+        self.store.visit_append(visit_id, [{"t": 0.0, "wall": header["started_at"], "type": "visit_started"}])
         return {"visit_id": visit_id, "logging": logging}
 
     def context_changed(self, annotator_id: str, previous: str | None, now: str | None, *, by: str) -> int:
@@ -168,26 +200,7 @@ class Visits:
         visit_id, v = self._visit(user, body)
         if v["closed"]:
             raise ApiError(409, "visit_closed", "This visit's log is already closed")
-        events = body.get("events")
-        if not isinstance(events, list) or len(events) > MAX_EVENTS:
-            raise ApiError(400, "bad_request", f"events must be a list of at most {MAX_EVENTS} events")
-        clean = []
-        skipped = 0
-        for e in events:
-            if not isinstance(e, dict) or not isinstance(e.get("type"), str) or not TYPE_RE.match(e["type"]):
-                skipped += 1
-                continue
-            t = e.get("t")
-            if isinstance(t, bool) or not isinstance(t, (int, float)) or not math.isfinite(t) or t < 0:
-                skipped += 1
-                continue
-            rest = _clean({k: x for k, x in e.items() if k not in ("t", "wall", "type")})
-            wall = e.get("wall") if isinstance(e.get("wall"), str) and len(e["wall"]) <= 40 else now_local_iso()
-            ev = {"t": round(float(t), 4), "wall": wall, "type": e["type"], **rest}
-            if len(json.dumps(ev)) > MAX_EVENT_BYTES:
-                skipped += 1
-                continue
-            clean.append(ev)
+        clean, skipped = _checked(body.get("events"))
         n = self.store.visit_append(visit_id, clean)
         if any(e["type"] in SEGMENT_ENDS for e in clean):
             self._recording_logs(user, visit_id, ended_only=True)
@@ -207,16 +220,21 @@ class Visits:
         refresh_files_store(self.store, user.annotator_id, visit_keys(rows))
 
     def close(self, user: User, body: dict[str, Any]) -> dict[str, Any]:
-        """``POST /visits/{visit_id}/close``: the closing line (closing twice does nothing)."""
+        """``POST /visits/{visit_id}/close``: the visit's last events, if the page sends them with it (``events``,
+        as for ``POST /visits/{visit_id}/events``, so that they cannot arrive after the closing line), then the
+        closing line ``log_closed``, which only the study writes, once (closing twice does nothing)."""
         visit_id, v = self._visit(user, body)
         if v["closed"]:
             return {}
+        last, _skipped = _checked(body.get("events") or [])
+        if last:
+            self.store.visit_append(visit_id, last)
         try:
             opened = datetime.fromisoformat(v["opened_at"])
             since = (datetime.now(opened.tzinfo) - opened).total_seconds()
         except (TypeError, ValueError):
             since = 0.0
-        t = max(float(v.get("last_t", 0.0)), since)
+        t = max([float(v.get("last_t", 0.0)), since] + [e["t"] for e in last])
         reason = str(body.get("reason") or "closed")[:200]
         self.store.visit_close(visit_id, {"t": round(t, 4), "wall": now_local_iso(), "type": "log_closed",
                                           "reason": reason})
