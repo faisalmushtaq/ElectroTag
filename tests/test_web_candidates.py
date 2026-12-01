@@ -360,7 +360,8 @@ def test_looking_is_logged_in_a_visit_of_its_own(service: StudyService) -> None:
     opened = service.call("visit_open", EXPERT, {"mode": "browse", "client": {}})
     assert mode_of(opened["visit_id"]) == "browse"
     log = service.store.visit_log(opened["visit_id"])
-    assert log["header"]["mode"] == "browse" and log["events"][0]["mode"] == "browse"
+    assert log["header"]["mode"] == "browse" and log["events"][0]["type"] == "visit_started"
+    assert "mode" not in log["events"][0]  # the header says the mode; visit_started marks only the start
     plain = service.call("visit_open", EXPERT, {"client": {}})
     assert mode_of(plain["visit_id"]) == "standard"
     refused = service.call("visit_open", ANNOTATOR, {"mode": "browse", "client": {}})
