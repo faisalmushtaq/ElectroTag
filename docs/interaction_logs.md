@@ -100,7 +100,8 @@ files:
 
 for example `Annotated_Events/interaction_logs/annotator-A01/20261027T140311_standard.jsonl`.
 In the admin area, Results downloads them in the same folders, every log or those of chosen people,
-kinds of session, days and recordings ([admin_area.md](admin_area.md), "Results").
+kinds of session, days and recordings ([admin_area.md](admin_area.md), "Results"); a visit counts as each
+kind of session of the recordings it opened, whatever the mode in its file name.
 The analyses of annotations (agreement, competency) never read these files.
 
 Beside the result files of each saved version of a recording, the study also
@@ -120,18 +121,35 @@ line. Lines are written as they happen, so a log survives a crash up to its last
 event; the last line may then be cut short, which the analysis reports and skips.
 
 The **first line** is the header: `type` (`"header"`), `schema`
-(`"electrotag.interaction_log"`), `schema_version` (`"1.1.0"`), `started_at`
+(`"electrotag.interaction_log"`), `schema_version` (`"1.2.0"`), `started_at`
 (local time with its UTC offset), `visit_id`, `annotator_id`, `mode`
-(`standard`, `guided`, `practice` or `assessment`, or `browse` for an expert
-looking for training recordings), `context_id` and
-`reference_set` (for training), `programme` (true for the training programme),
-`assessment_kind`, `study_id`, `versions` (ElectroTag, Python, the study's
+(`guided` for a visit of the training programme, `standard` for any other, or
+`browse` for an expert looking for training recordings), `context_id` and
+`reference_set` (the training programme's reference set, or empty), `programme`
+(true while the person's training programme is unfinished), `assessment_kind`
+(empty), `study_id`, `versions` (ElectroTag, Python, the study's
 back end and the browser's user agent), `os`, `screens` (the screen's width,
 height and device pixel ratio), `settings_sha256` (a checksum of the study
 settings in force), `filters` (the default viewing filters), `logging` (the
 pointer rate and idle threshold) and `browser` (what the page reported about
 itself: the back end, user agent, screen and window size). `dataset_root` and
 `output_root` are empty.
+
+The header describes the visit as it began, when the person signed in, and is
+never written again. What a visit does after that is in its events: each
+recording's own mode and reference set are in its `recording_opened` (a visit
+of the training programme opens guided, practice and assessment recordings, and
+a visit of standard work can open practice or assessment recordings it was
+given), and a change to the training programme during the visit is a
+`context_changed` event (below). A trainee who has finished the programme signs
+in to visits of mode `standard` with `programme` false, though they stay
+enrolled in its set.
+
+Logs of `schema_version` `"1.1.0"` differ in three ways: `programme`, the `guided` mode and the `reference_set` stayed in
+the header of every visit of a trainee still enrolled, after the programme was
+finished too; `recording_opened` has no `context_id`, so each recording's
+reference set is taken from the header; and there are no `context_changed`
+events. `electrotag activity` reads them as before.
 
 Logs written before 26 November 2026 have `schema_version` `"1.0.0"` and also
 carry `client` (`"web"`) in the header and in `visit_started`. The field told the
@@ -154,6 +172,14 @@ out. Nothing else changed, and `electrotag activity` reads both versions alike.
 
 **The visit.** `visit_started` (mode, whether the annotator chose the
 recording and reference set);
+`context_changed` (since schema 1.2.0: the training programme changed during
+the visit; `programme` and `reference_set` as the header would now give them,
+`previous` with the two as they were, `change`: `programme_completed`,
+`joined_programme`, `left_programme` or `reference_set_changed`, and `source`:
+`admin` when the study notes an administrator's change at the moment it is made,
+with `by`, the administrator, or `page` when the person's page learns of it, on
+the training path or on coming back to My recordings; one change can therefore
+appear twice, when it was made and when the person saw it);
 `questionnaire_answered` (since 30 October 2026: the sign-up
 questionnaire was saved, at the first sign-in or when the answers were changed
 from the home page; `n_answered`, the number of questions answered, and nothing
@@ -163,7 +189,8 @@ of the answers); `log_closed`
 logger itself could not record).
 
 **Recordings.** `recording_loading` (`recording_id`); `recording_opened`
-(`session_id`, `mode`,
+(`session_id`, `mode`, `context_id` (the reference set the recording
+was opened for, empty for standard work; since schema 1.2.0),
 `duration_s`, `sfreq`, `n_samples`, `n_channels_shown`, `n_channels_hidden`,
 `format`, `filters` and `filter_settings`, `original_events`, `resumed`,
 `annotations_restored`, `window_px`, `comfort`, the
@@ -546,9 +573,10 @@ recording). After a practice recording: `practice_scored` (`event_f1`,
 `label_accuracy`, `passed`, and the numbers missed, extra and of another type),
 and in its review `practice_review_opened`, `review_item_jumped` (each item of
 *What to look at* opened) and `practice_review_closed`. The visit's header has
-`programme` true for the training programme; the mode of each recording is in
-its `recording_opened` event. Kinds the analysis does not know are kept in the
-events table.
+`programme` true for a training programme unfinished at sign-in; the mode and
+reference set of each recording are in its `recording_opened` event, and a
+programme finished or changed during the visit is a `context_changed` event.
+Kinds the analysis does not know are kept in the events table.
 
 ## Making the tables and the report
 
@@ -678,8 +706,8 @@ name `training_stage_skipped`) is counted in `stages_skipped` of the visit's
 |---|---|
 | `visit_id` | Identifier of the visit (one log file: from signing in until signing out or closing the page). |
 | `annotator_id` | The annotator's ID. |
-| `mode` | standard, practice, assessment (or a training mode). |
-| `context_id` | Reference set of a training visit (empty for standard annotation). |
+| `mode` | The visit's mode as it began: guided for a visit in an unfinished training programme, standard otherwise (browse for an expert looking for training recordings); each recording's own mode is in recordings.tsv. |
+| `context_id` | Reference set of the training programme the visit began in (empty otherwise). |
 | `file` | The log file. |
 | `started_at` | Local date and time the visit started, with its UTC offset. |
 | `ended` | How the visit ended: sign_out or page_closed, or 'not closed' when the log stopped unexpectedly. |
@@ -721,7 +749,7 @@ assessment recordings separately.
 | `annotator_id` | The annotator's ID. |
 | `visit_id` | The visit (see visits.tsv). |
 | `mode` | standard, guided, practice or assessment: the recording's own mode (in the training programme one visit has recordings of several modes). |
-| `context_id` | Reference set of training work (empty for standard annotation). |
+| `context_id` | Reference set the work was for (empty for standard annotation): the recording's own, or in logs before schema 1.2.0 the visit's as changed by any context_changed before it. |
 | `recording` | Recording ID (path relative to the dataset); 'quiz' for the short-segment quiz. |
 | `segment` | recording (a recording opened for annotation), review (a practice recording reviewed against the reference), feedback (the annotator reading the reviews or corrections of their saved work, read only), correction (an expert correcting someone's saved work), replay (a session played back), adjudication (an expert deciding the conflicts between versions), planted (an expert trying a correct-the-marks exercise), tour (the platform tour), snippets (the gallery of artifact snippets), quiz, training (training events outside a recording), or browse (an expert looking for training recordings, in the tables only when asked for). |
 | `window_no` | Number of the recording opened within the visit (1, 2, ...). |

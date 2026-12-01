@@ -78,6 +78,27 @@ def test_order_runs_across_visits_and_modes(tmp_path):
         ("practice", "r1", 1, 1), ("practice", "r2", 2, 2), ("standard", "r1", 3, 1), ("standard", "r2", 4, 2)]
 
 
+def test_each_recording_has_the_reference_set_it_was_opened_for(tmp_path):
+    """A recording's context_id is its recording_opened's own (schema 1.2.0); without one (older logs) it is the
+    header's, as changed by any context_changed before the recording (docs/interaction_logs.md)."""
+    b = LogBuilder(tmp_path / "v.jsonl", "T01", T0, mode="guided", context_id="set-a")
+    b.recording(0.0, "r1", 1, annotations=[5.0], finish=10.0)
+    b.event(12.0, "context_changed", programme=True, reference_set="set-b", change="reference_set_changed",
+            previous={"programme": True, "reference_set": "set-a"}, source="admin", by="ADMIN")
+    b.recording(20.0, "r2", 2, annotations=[25.0], finish=30.0)
+    for window, (rid, mode, ctx) in enumerate((("r3", "assessment", "set-c"), ("r4", "standard", "set-c")), start=3):
+        b.context = {"recording": rid, "window_no": window}
+        b.event(30.0 + window, "recording_opened", mode=mode, context_id=ctx, duration_s=60.0, sfreq=250.0)
+        b.event(31.0 + window, "closed_without_saving")
+    b.context = {}
+    b.write()
+    rows = {r["recording"]: r for r in rows_for(b.path).recordings}
+    assert rows["r1"]["context_id"] == "set-a" and rows["r2"]["context_id"] == "set-b"
+    assert (rows["r3"]["mode"], rows["r3"]["context_id"]) == ("assessment", "set-c")
+    assert (rows["r4"]["mode"], rows["r4"]["context_id"]) == ("standard", "")
+    assert rows_for(b.path).visits[0]["context_id"] == "set-a"  # the visit as it began
+
+
 def test_training_measures_are_summarised(tmp_path):
     b = LogBuilder(tmp_path / "v.jsonl", "A01", T0, mode="practice", context_id="pilot")
     b.recording(0.0, "r1", 1, annotations=[5.0], finish=None)

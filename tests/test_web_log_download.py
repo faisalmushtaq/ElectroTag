@@ -37,15 +37,19 @@ def service(template: Path, tmp_path: Path):
     svc.store.close()
 
 
-def visit(service: StudyService, user: User, recordings: list[str], mode: str | None = None, n_keys: int = 2) -> str:
-    """A visit that opens each recording in turn and presses a few keys, then signs out."""
+def visit(service: StudyService, user: User, recordings: list[str | tuple[str, str]], mode: str | None = None,
+          n_keys: int = 2) -> str:
+    """A visit that opens each recording in turn and presses a few keys, then signs out. A recording is opened in
+    the visit's mode, or in its own when given as (recording, mode), as the application logs it."""
     body: dict[str, Any] = {"client": {"user_agent": "pytest"}}
     if mode:
         body.update(mode=mode, context_id="example")
     v = service.call("visit_open", user, body)["visit_id"]
     t, events = 1.0, []
-    for i, rid in enumerate(recordings, start=1):
-        events.append({"t": t, "type": "recording_opened", "recording": rid, "window_no": i})
+    for i, item in enumerate(recordings, start=1):
+        rid, rmode = item if isinstance(item, tuple) else (item, mode or "standard")
+        events.append({"t": t, "type": "recording_opened", "recording": rid, "window_no": i, "mode": rmode,
+                       "context_id": "" if rmode == "standard" else "example"})
         events += [{"t": t + k / 10, "type": "key", "key": "ArrowRight", "recording": rid, "window_no": i}
                    for k in range(1, n_keys + 1)]
         events.append({"t": t + 1, "type": "closed_without_saving", "recording": rid, "window_no": i})
@@ -118,6 +122,28 @@ def test_every_log_or_those_chosen(service: StudyService) -> None:
     assert download(service, **{"from": today, "to": today})[0]["visits"] == 4
     assert refused(service, {"to": "2000-01-01"}).code == "no_logs"
     assert refused(service, {"annotator_ids": ["A02"], "modes": ["assessment"]}).code == "no_logs"
+
+
+def test_a_visit_is_chosen_by_the_kinds_of_recording_it_opened(service: StudyService) -> None:
+    """A visit's mode is the one it began in (guided for the training programme), and one visit of the programme
+    opens guided, practice and assessment recordings, so a kind of session chooses the visits that opened a
+    recording of that kind; a visit that opened none is chosen by its own mode."""
+    programme = visit(service, A01, [(SUB1, "guided"), (SUB2, "practice"), (SUB1, "assessment")], mode="guided")
+    given = visit(service, A02, [SUB1, (SUB2, "assessment")])  # standard work and an assessment it was given
+    idle = visit(service, A02, [], mode="guided")
+
+    def chosen(*modes: str) -> set[str]:
+        return {x["visit_id"] for x in index(download(service, modes=list(modes))[1])}
+
+    assert chosen("guided") == {programme, idle}
+    assert chosen("practice") == {programme}
+    assert chosen("assessment") == {programme, given}
+    assert chosen("standard") == {given}
+    assert chosen("practice", "standard") == {programme, given}
+    rows = {x["visit_id"]: x for x in index(download(service)[1])}
+    assert rows[programme]["mode"] == "guided" and rows[programme]["file"].endswith("_guided.jsonl")
+    assert "chosen for a kind of session when it opened a recording of that kind" in \
+        download(service, modes=["practice"])[1].read("README.txt").decode()
 
 
 def test_the_download_is_audited_with_what_was_chosen(service: StudyService) -> None:

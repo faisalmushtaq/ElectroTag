@@ -24,6 +24,10 @@ import { STAGE_TEXT as TEXTS, STAGE_TITLES as TITLES } from './stages.js';
 import { watchExpertEntry } from '../replay/watch.js';
 import { crowdEntry } from '../expert/crowd_entry.js';
 
+// The training path is where the page learns that the programme has finished or moved to another set (app.js
+// showTraining notes it in the visit's log).
+export { noteContext } from '../log/context.js';
+
 export const STAGE_TEXT = TEXTS;
 export const STAGE_TITLES = TITLES;
 export const COMPLETE_TEXT = 'You have completed every stage of this training programme.';

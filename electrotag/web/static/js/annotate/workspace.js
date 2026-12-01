@@ -914,7 +914,7 @@ export class Workspace {
   logOpened(extra = {}) {
     const s = this.s;
     logger.event('recording_opened', {
-      session_id: s.sessionId, mode: s.mode, duration_s: s.recording.durationS, sfreq: s.recording.sfreq, n_samples: s.recording.nSamples,
+      session_id: s.sessionId, mode: s.mode, context_id: s.contextId || '', duration_s: s.recording.durationS, sfreq: s.recording.sfreq, n_samples: s.recording.nSamples,
       n_channels_shown: s.channels.length, n_channels_hidden: s.recording.channels.length - s.channels.length, format: s.recording.format,
       filters: this.filtersText(), filter_settings: this._filtersLog(), original_events: s.events.length, resumed: s.resumed,
       annotations_restored: s.restored, window_px: [window.innerWidth, window.innerHeight],

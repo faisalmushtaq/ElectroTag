@@ -703,6 +703,7 @@ class TrainingPath:
         earlier = [{k: v for k, v in r.items() if k != "round"} for r in old_marks.rounds]
         round_ = self._round(aid, old)
         self.store.enrol(aid, new.set_id)
+        self.service.visits.context_changed(aid, old.set_id, new.set_id, by=user.annotator_id)
         self.store.progress(new, aid).note("assessment_set_assigned", from_set=old.set_id, from_set_name=name,
                                            by=user.annotator_id, stages=stages, skips=skips, earlier_rounds=earlier,
                                            round=round_)

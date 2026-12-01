@@ -1062,7 +1062,9 @@ class Admin:
             self.service.power_line.require_known(
                 [m for m in (self.store.manifest(scope, r) for r in rs.recordings) if m is not None],
                 f"be given as the training programme {set_id}")
+        before = self.store.programme(aid)
         self.store.enrol(aid, set_id or None)
+        self.service.visits.context_changed(aid, before, set_id or None, by=user.annotator_id)
         self._audit(user, "programme_set", f"{aid} " + (f"takes the training programme {set_id}" if set_id else
                                                        "no longer takes a training programme"),
                     annotator_id=aid, set_id=set_id)

@@ -42,6 +42,8 @@ MAX_EVENT_BYTES = 16 * 1024
 #: Events that end a recording's segment, after which its saved version's log is brought up to date.
 SEGMENT_ENDS = {"recording_finished", "closed_without_saving"}
 DROPPED = {"password", "token", "id_token", "authorization", "seq"}
+#: A visit still open after this long is taken to have ended without closing (a page that crashed).
+OPEN_VISIT_S = 24 * 3600
 
 
 def _clean(value: Any, depth: int = 0) -> Any:
@@ -111,6 +113,46 @@ class Visits:
                                             "mode": mode, "choose_recording": True, "reference_set": context_id,
                                             "assessment_kind": ""}])
         return {"visit_id": visit_id, "logging": logging}
+
+    def context_changed(self, annotator_id: str, previous: str | None, now: str | None, *, by: str) -> int:
+        """Note in the person's open visits that an administrator changed their training programme.
+
+        A visit's header keeps the context it opened in (``programme``, ``reference_set``), so a change made
+        while the person is signed in is written as a ``context_changed`` event (``source`` ``admin``) in each
+        of their visits still open, apart from visits looking for training recordings. The page writes its own
+        ``context_changed`` (``source`` ``page``) when it learns of the change. A visit opened more than
+        :data:`OPEN_VISIT_S` ago and never closed (a page that crashed) is left alone. Returns the number of
+        visits written to; a log that cannot be written never stops the administrator's change."""
+        if previous == now:
+            return 0
+        try:
+            if not self.service.logging_info()["interactions"]:
+                return 0
+            rows = self.store.visit_records(annotator_id, 20)
+        except Exception:  # noqa: BLE001 - the change is made whether or not it reaches the log
+            return 0
+        change = ("left_programme" if not now else "joined_programme" if not previous else "reference_set_changed")
+        n = 0
+        for r in rows:
+            if r.get("closed_at") or r.get("mode") == BROWSE_MODE:
+                continue
+            try:
+                v = self.store.visit(str(r["visit_id"]))
+                if v is None or v["closed"]:
+                    continue
+                opened = datetime.fromisoformat(v["opened_at"])
+                since = (datetime.now(opened.tzinfo) - opened).total_seconds()
+                if since > OPEN_VISIT_S:
+                    continue
+                self.store.visit_append(str(r["visit_id"]), [{
+                    "t": round(max(float(v.get("last_t", 0.0)), since), 4), "wall": now_local_iso(),
+                    "type": "context_changed", "programme": bool(now), "reference_set": now or "",
+                    "previous": {"programme": bool(previous), "reference_set": previous or ""},
+                    "change": change, "source": "admin", "by": by}])
+                n += 1
+            except Exception:  # noqa: BLE001 - as above
+                continue
+        return n
 
     def _visit(self, user: User, body: dict[str, Any]) -> tuple[str, dict[str, Any]]:
         visit_id = body.get("visit_id")

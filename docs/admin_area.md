@@ -1180,7 +1180,9 @@ Interaction logs downloads the logs of the visits, each from signing in to signi
 file: every log when nothing is chosen, or those of the people ticked, of the kinds of session
 ticked (annotation, guided training, practice and assessment, and, only when ticked, experts looking
 for training recordings, whose visits are made under other conditions), of the visits begun between two days
-and of the visits that opened any of the recordings ticked. A visit chosen for a recording keeps all
+and of the visits that opened any of the recordings ticked. A visit belongs to each kind of session of the
+recordings it opened, so one visit of the training programme can be chosen for guided training, practice
+or assessment, and a visit that opened no recording belongs to its own kind. A visit chosen for a recording keeps all
 of its events, so that its log stays whole; each saved version's own share of the logs is in the
 results zip. Each log is the JSON Lines file of the [interaction logs guide](interaction_logs.md), under
 `interaction_logs/annotator-<ID>/`, beside `interaction_logs/visits.tsv`, which lists the visits with
