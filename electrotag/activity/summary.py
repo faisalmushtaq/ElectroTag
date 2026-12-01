@@ -69,8 +69,10 @@ VISIT_COLUMNS: list[tuple[str, str]] = [
     ("visit_id", "Identifier of the visit (one log file: from signing in until signing out or closing the "
                  "page)."),
     ("annotator_id", "The annotator's ID."),
-    ("mode", "standard, practice, assessment (or a training mode)."),
-    ("context_id", "Reference set of a training visit (empty for standard annotation)."),
+    ("mode", "The visit's mode as it began: guided for a visit in an unfinished training programme, standard "
+             "otherwise (browse for an expert looking for training recordings); each recording's own mode is in "
+             "recordings.tsv."),
+    ("context_id", "Reference set of the training programme the visit began in (empty otherwise)."),
     ("file", "The log file."),
     ("started_at", "Local date and time the visit started, with its UTC offset."),
     ("ended", "How the visit ended: sign_out or page_closed, or 'not closed' when the log stopped "
@@ -101,7 +103,8 @@ RECORDING_COLUMNS: list[tuple[str, str]] = [
     ("visit_id", "The visit (see visits.tsv)."),
     ("mode", "standard, guided, practice or assessment: the recording's own mode (in the training programme "
              "one visit has recordings of several modes)."),
-    ("context_id", "Reference set of training work (empty for standard annotation)."),
+    ("context_id", "Reference set the work was for (empty for standard annotation): the recording's own, or in "
+                   "logs before schema 1.2.0 the visit's as changed by any context_changed before it."),
     ("recording", "Recording ID (path relative to the dataset); 'quiz' for the short-segment quiz."),
     ("segment", "recording (a recording opened for annotation), review (a practice recording reviewed against "
                 "the reference), feedback (the annotator reading the reviews or corrections of their saved work, "
@@ -429,6 +432,25 @@ def _last(events: list[dict[str, Any]], kind: str) -> dict[str, Any] | None:
     return next((e for e in reversed(events) if e.get("type") == kind), None)
 
 
+def _context_of(seg: Segment, opened: dict[str, Any]) -> str:
+    """The reference set a segment's work was for: its ``recording_opened``'s own ``context_id`` (since schema
+    1.2.0), else the one in force when the segment began (the header's, as changed by any ``context_changed``
+    before it), as older logs give it."""
+    if isinstance(opened.get("context_id"), str):
+        return "" if opened.get("mode") == "standard" else opened["context_id"]
+    def order(e: dict[str, Any]) -> tuple[float, int]:
+        return float(e.get("t", 0.0)), int(e.get("seq", 0))  # the order read_visit_log keeps the events in
+
+    ctx = str(seg.visit.header.get("context_id", ""))
+    start = min((order(e) for e in seg.events), default=(0.0, 0))
+    for e in seg.visit.events:
+        if order(e) >= start:
+            break
+        if e.get("type") == "context_changed":
+            ctx = str(e.get("reference_set") or "")
+    return ctx
+
+
 def segment_row(seg: Segment) -> dict[str, Any]:
     v, ev = seg.visit, seg.events
     h = v.header
@@ -536,7 +558,7 @@ def segment_row(seg: Segment) -> dict[str, Any]:
         "annotator_id": v.annotator_id,
         "visit_id": v.visit_id,
         "mode": opened.get("mode") or h.get("mode", ""),
-        "context_id": h.get("context_id", ""),
+        "context_id": _context_of(seg, opened),
         "recording": seg.recording,
         "segment": seg.kind,
         "window_no": seg.window_no if seg.window_no is not None else "",

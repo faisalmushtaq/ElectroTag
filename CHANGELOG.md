@@ -5,6 +5,19 @@ Each section below describes the changes in one version of ElectroTag;
 
 ## Unreleased
 
+An interaction log's header now describes the visit as it began and nothing more, and what changes
+during a visit is in its events. `programme` is true, and the visit's mode `guided`, only while the
+person's training programme is unfinished: a trainee who has finished it signs in to visits of mode
+`standard`, though they stay enrolled in its set. Each recording's `recording_opened` carries the
+reference set it was opened for (`context_id`), and a programme finished, given, changed or taken away
+during the visit is a new `context_changed` event: written by the study at the moment an
+administrator makes the change, and by the person's page when it learns of it. The activity tables
+give each recording the reference set it was opened for, and the interaction-log download in Results
+chooses a visit for each kind of session of the recordings it opened, so practice and assessment work
+done inside the training programme's visits can now be chosen (before, those visits only counted as
+guided training). The logs' `schema_version` is now 1.2.0; older logs are read as before. On Firebase,
+deploy the functions and the application again.
+
 Each recording's notch filter is now set at its own power-line (mains) frequency, read from its
 BIDS eeg.json (`PowerLineFrequency`) when it is registered, so a study can hold recordings made
 with 50 Hz and 60 Hz mains side by side; the study's notch setting still decides whether the notch

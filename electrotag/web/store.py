@@ -194,7 +194,9 @@ def index_rows(rows: list[dict[str, Any]], events: list[dict[str, Any]], context
 
     Each ``recording_opened`` starts a row; ``recording_finished`` or ``closed_without_saving`` of the same
     window ends it (``last_seq``, ``ended_t``, ``outcome``), and ``log_closed`` ends every row still open
-    (``outcome`` stays ""). ``context_id`` is the visit's (the reference set of a training visit)."""
+    (``outcome`` stays ""). A row's ``context_id`` is its ``recording_opened``'s own (the reference set or
+    task the recording was opened for, logged since schema 1.2.0), or else ``context_id``, the visit's (the
+    reference set of a training visit), as for older logs."""
     out = [dict(r) for r in rows]
     for e in events:
         kind = e.get("type")
@@ -206,7 +208,8 @@ def index_rows(rows: list[dict[str, Any]], events: list[dict[str, Any]], context
             out.append({"window_no": int(win) if isinstance(win, (int, float)) and not isinstance(win, bool) else None,
                         "recording_id": str(e.get("recording") or e.get("recording_id") or ""),
                         "session_id": str(e.get("session_id") or ""), "mode": mode,
-                        "context_id": context_id if mode != "standard" else "", "first_seq": seq, "last_seq": None,
+                        "context_id": "" if mode == "standard" else str(e["context_id"]) if isinstance(
+                            e.get("context_id"), str) else context_id, "first_seq": seq, "last_seq": None,
                         "opened_t": t, "ended_t": None, "outcome": ""})
         elif kind in ("recording_finished", "closed_without_saving"):
             win = e.get("window_no")

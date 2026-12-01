@@ -31,7 +31,8 @@ from typing import Any, TextIO
 from electrotag.app.common import now_local_iso
 
 SCHEMA = "electrotag.interaction_log"
-SCHEMA_VERSION = "1.1.0"  # 1.1.0: no "client": "web" in the header or in visit_started
+SCHEMA_VERSION = "1.2.0"  # 1.1.0: no "client": "web" in the header or in visit_started; 1.2.0: programme only
+# while the training programme is unfinished, context_id in recording_opened, and context_changed events
 #: The mode of a visit in which an expert looked through recordings for training material (from 1 December 2026):
 #: other conditions than study work, so the analyses of the logs leave these visits out unless asked for them.
 BROWSE_MODE = "browse"

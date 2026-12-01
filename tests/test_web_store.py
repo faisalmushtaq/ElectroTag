@@ -181,6 +181,51 @@ def test_the_index_rows_follow_the_events() -> None:
     assert page_of(ev, 5, 10) == (ev[3:], None)
 
 
+def test_an_index_row_has_the_context_its_recording_was_opened_for() -> None:
+    """Since schema 1.2.0 recording_opened carries its own context_id, which a change of programme during the visit
+    or work given outside the programme can make differ from the visit's; older logs fall back to the visit's."""
+    ev = [{"seq": 2, "t": 1.0, **OPENED, "mode": "guided"},
+          {"seq": 3, "t": 2.0, **OPENED, "window_no": 2, "mode": "assessment", "context_id": "other-set"},
+          {"seq": 4, "t": 3.0, **OPENED, "window_no": 3, "mode": "standard", "context_id": "other-set"}]
+    assert [r["context_id"] for r in index_rows([], ev, "example")] == ["example", "other-set", ""]
+
+
+def test_an_administrators_change_of_programme_is_noted_in_the_open_visits(service: StudyService) -> None:
+    """The header keeps the context a visit began in; a programme given, changed or taken away by an administrator
+    while the person is signed in is a context_changed event in each of their open visits (docs/interaction_logs.md),
+    and the change is made even when no visit is open."""
+    admin = User("ADMIN", "Study administrator", role="admin")
+    store = service.store
+    done = service.call("visit_open", A01, {"client": {}})["visit_id"]
+    service.call("visit_close", A01, {"visit_id": done, "reason": "sign_out"})
+    v = service.call("visit_open", A01, {"client": {}, "programme": True})["visit_id"]
+    head = store.visit_log(v)["header"]
+    assert (head["mode"], head["programme"], head["reference_set"]) == ("standard", False, "")  # not enrolled yet
+
+    def changes(visit_id: str) -> list[dict]:
+        return [e for e in store.visit_log(visit_id)["events"] if e["type"] == "context_changed"]
+
+    service.call("admin", admin, {"op": "programme_set", "annotator_id": "A01", "set_id": "example"})
+    assert store.programme("A01") == "example"
+    (e,) = changes(v)
+    assert e["programme"] is True and e["reference_set"] == "example" and e["change"] == "joined_programme"
+    assert e["previous"] == {"programme": False, "reference_set": ""} and e["source"] == "admin"
+    assert e["by"] == "ADMIN" and e["t"] >= 0
+    service.call("admin", admin, {"op": "programme_set", "annotator_id": "A01", "set_id": "example"})  # no change
+    assert len(changes(v)) == 1
+    service.call("admin", admin, {"op": "programme_set", "annotator_id": "A01", "set_id": None})
+    assert [x["change"] for x in changes(v)] == ["joined_programme", "left_programme"]
+    assert changes(done) == []  # a closed visit is left as it was
+    assert store.visit_log(v)["header"]["reference_set"] == ""  # the header is never written again
+
+    # a visit opened in the programme begins in it
+    service.call("admin", admin, {"op": "programme_set", "annotator_id": "A01", "set_id": "example"})
+    w = service.call("visit_open", A01, {"client": {}, "programme": True})["visit_id"]
+    head = store.visit_log(w)["header"]
+    assert (head["mode"], head["programme"], head["reference_set"]) == ("guided", True, "example")
+    assert service.visits.context_changed("A02", None, None, by="ADMIN") == 0
+
+
 def test_each_visit_keeps_an_index_of_the_recordings_it_opened(service: StudyService, study: Path) -> None:
     store = service.store
     v = service.call("visit_open", A01, {"client": {"user_agent": "pytest"}})["visit_id"]

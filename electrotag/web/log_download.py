@@ -1,8 +1,9 @@
 """Downloading the interaction logs from the admin area (docs/admin_area.md, "Results"; docs/api.md, ``logs_zip``).
 
 ``logs_zip`` gives the visits' interaction logs as one zip file, all of them or those chosen by person, by kind
-of session (mode), by the day the visit started and by the recordings it opened. Each visit's log is the whole
-JSON Lines file of docs/interaction_logs.md, laid out as ``electrotag web export`` lays it out
+of session (the modes of the recordings a visit opened, or its own mode when it opened none: :func:`visit_kinds`),
+by the day the visit started and by the recordings it opened. Each visit's log is the whole JSON Lines file of
+docs/interaction_logs.md, laid out as ``electrotag web export`` lays it out
 (``interaction_logs/annotator-<ID>/<YYYYMMDDTHHMMSS>_<mode>.jsonl``), with ``interaction_logs/visits.tsv``, one
 row a visit, and a ``README.txt`` that records what was chosen. A visit chosen for a recording keeps every event
 of that visit, so that the log stays complete; each saved version's own share of the logs is in the results zip.
@@ -93,6 +94,18 @@ def _stem(visit: dict[str, Any]) -> str:
     return f"{when}_{visit.get('mode') or 'standard'}"
 
 
+def visit_kinds(visit: dict[str, Any], rows: list[dict[str, Any]]) -> set[str]:
+    """The kinds of session a visit holds, for choosing it by kind: the modes of the recordings it opened (one visit
+    of the training programme opens guided, practice and assessment recordings, and a visit of standard work can
+    open the practice or assessment recordings it was given), or the visit's own mode when it opened none. A visit
+    looking for training recordings is only that."""
+    mode = str(visit.get("mode") or "standard")
+    if mode == BROWSE_MODE:
+        return {BROWSE_MODE}
+    kinds = {str(r.get("mode") or "standard") for r in rows if r.get("recording_id")} - {BROWSE_MODE}
+    return kinds or {mode}
+
+
 class LogDownload:
     def __init__(self, service: StudyService) -> None:
         self.service = service
@@ -125,16 +138,16 @@ class LogDownload:
         for v in sorted(rows, key=lambda r: (str(r.get("started_at") or ""), str(r.get("visit_id")))):
             if people and str(v.get("annotator_id", "")).upper() not in people:
                 continue
-            if choice["modes"] and v.get("mode") not in choice["modes"]:
-                continue
             if not choice["modes"] and v.get("mode") == BROWSE_MODE:
                 continue  # looking for training recordings: in the download only when chosen by name
             day = _started_day(v.get("started_at"))
             if (choice["from"] and (day is None or day < choice["from"])) or \
                     (choice["to"] and (day is None or day > choice["to"])):
                 continue
-            opened = [str(r.get("recording_id")) for r in self.store.visit_index(str(v["visit_id"]))
-                      if r.get("recording_id")]
+            rows = self.store.visit_index(str(v["visit_id"]))
+            if choice["modes"] and not set(choice["modes"]) & visit_kinds(v, rows):
+                continue
+            opened = [str(r.get("recording_id")) for r in rows if r.get("recording_id")]
             if wanted and not wanted.intersection(opened):
                 continue
             out.append((v, list(dict.fromkeys(opened))))
@@ -208,10 +221,14 @@ class LogDownload:
                 + "\ninteraction_logs/annotator-<ID>/<YYYYMMDDTHHMMSS>_<mode>.jsonl holds one visit's log, from "
                   "signing in to signing out, as JSON Lines: a header, then one event a line "
                   "(docs/interaction_logs.md, \"File format\"). A visit chosen for a recording keeps all its "
-                  "events. interaction_logs/visits.tsv lists the visits with the recordings each opened. "
+                  "events, and a visit is chosen for a kind of session when it opened a recording of that kind "
+                  "(one that opened none, when it is of that kind), so a visit of the training programme can be "
+                  "chosen for guided, practice and assessment work alike. The mode in a file's name is the "
+                  "visit's: guided for a visit of an unfinished training programme, standard otherwise. "
+                  "interaction_logs/visits.tsv lists the visits with the recordings each opened. "
                   "'electrotag activity interaction_logs' makes the activity tables and report from these files. "
                   f"Visits of mode {BROWSE_MODE} are experts looking for training recordings, under other "
                   "conditions than study work: the activity tables leave them out unless asked with --browsing.\n")
 
 
-__all__ = ["LOG_MODES", "MAX_ZIP_BYTES", "READS", "VISIT_COLUMNS", "LogDownload"]
+__all__ = ["LOG_MODES", "MAX_ZIP_BYTES", "READS", "VISIT_COLUMNS", "LogDownload", "visit_kinds"]
