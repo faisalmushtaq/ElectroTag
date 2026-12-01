@@ -32,6 +32,7 @@ import { DatasetsSection } from './datasets.js';
 import { GroupsSection } from './groups.js';
 import { HandoutsSection } from './handouts.js';
 import { WorkSection, menuKey } from './work.js';
+import { powerLineNotice } from './power_line.js';
 
 const KINDS = {
   overview: OverviewSection, progress: ProgressSection, annotators: AnnotatorsSection, recordings: RecordingsSection,
@@ -95,8 +96,11 @@ export class AdminArea {
     } }, 'Skip to the section');
     const header = appHeader(app, { admin: true, tools: this.find });
     header.prepend(skip); // inside the header's landmark, before everything else in it
+    // recordings without a power-line frequency cannot be given out: said from the moment the area opens
+    this.powerLineNotice = powerLineNotice(this);
     this.el = h('div.view.admin', { 'data-view': 'admin' }, header,
-      h('div.admin-layout', {}, this.nav, h('div.admin-body', {}, demo, this.main)));
+      h('div.admin-layout', {}, this.nav, h('div.admin-body', {}, demo, this.powerLineNotice.el, this.main)));
+    setTimeout(() => { this.powerLineNotice.refresh().catch(() => {}); }, 0);
   }
 
   ready() { return loadStyles(); }

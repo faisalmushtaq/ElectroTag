@@ -166,9 +166,14 @@ export class Workspace {
     const fl = study.filters || {};
     const saved = fl.locked ? null : local.get(`electrotag.filters|${study.study_id || ''}`, null);
     const f = saved || fl;
+    // The notch filter is at the recording's own power-line frequency when the study knows it (its eeg.json, or the
+    // study team's choice: electrotag/web/power_line.py); the study's setting otherwise. Whether it is on, and its
+    // harmonics, follow the study's setting and what this browser remembers.
+    const fileHz = s.manifest && typeof s.manifest.power_line_hz === 'number' && s.manifest.power_line_hz > 0 ? s.manifest.power_line_hz : null;
+    this.fileNotchHz = fileHz;
     s.filters = {
       highpassHz: f.highpass_enabled === false ? null : (f.highpass_hz || 1.0),
-      notchHz: f.notch_enabled === false ? null : (f.notch_hz || 50.0),
+      notchHz: f.notch_enabled === false ? null : (fileHz || f.notch_hz || 50.0),
       notchHarmonics: Boolean(f.notch_harmonics),
     };
     this.filtersLocked = Boolean(fl.locked);
@@ -586,17 +591,23 @@ export class Workspace {
     const notch = h('input', { type: 'checkbox', id: 'notch-on', checked: Boolean(f.notchHz), disabled: locked });
     const n50 = h('input', { type: 'radio', name: 'notchf', id: 'notch-50', checked: (f.notchHz || 50) === 50, disabled: locked });
     const n60 = h('input', { type: 'radio', name: 'notchf', id: 'notch-60', checked: f.notchHz === 60, disabled: locked });
+    // a recording whose power-line frequency is neither 50 nor 60 Hz (confirmed by the study team) offers its own
+    const own = this.fileNotchHz && this.fileNotchHz !== 50 && this.fileNotchHz !== 60 ? this.fileNotchHz : null;
+    const nOwn = own ? h('input', { type: 'radio', name: 'notchf', id: 'notch-own', checked: f.notchHz === own, disabled: locked }) : null;
+    if (nOwn && nOwn.checked) n50.checked = false;
     const harm = h('input', { type: 'checkbox', id: 'notch-harm', checked: Boolean(f.notchHarmonics), disabled: locked });
     const hpHz = this._highpassHz();
     // (the toolbar's No high-pass and No notch change the same filters: the panel follows them)
-    this._filterInputs = { hpOn, hpOff, notch, n50, n60, harm };
+    this._filterInputs = { hpOn, hpOff, notch, n50, n60, nOwn, harm };
+    const choices = [n50, n60, nOwn, harm].filter(Boolean);
     const apply = () => {
-      const nf = { highpassHz: hpOn.checked ? hpHz : null, notchHz: notch.checked ? (n60.checked ? 60 : 50) : null, notchHarmonics: notch.checked && harm.checked };
-      for (const el of [n50, n60, harm]) el.disabled = locked || !notch.checked;
+      const hz = n60.checked ? 60 : nOwn && nOwn.checked ? own : 50;
+      const nf = { highpassHz: hpOn.checked ? hpHz : null, notchHz: notch.checked ? hz : null, notchHarmonics: notch.checked && harm.checked };
+      for (const el of choices) el.disabled = locked || !notch.checked;
       this._applyFilters(nf, { via: logger.via() });
     };
-    for (const el of [hpOn, hpOff, notch, n50, n60, harm]) el.addEventListener('change', apply);
-    for (const el of [n50, n60, harm]) el.disabled = locked || !notch.checked;
+    for (const el of [hpOn, hpOff, notch, ...choices]) el.addEventListener('change', apply);
+    for (const el of choices) el.disabled = locked || !notch.checked;
     return h('fieldset.viewing', {},
       h('legend', {}, 'Viewing options'),
       locked ? h('p.banner', {}, 'These settings are fixed by the study team.') : null,
@@ -604,7 +615,8 @@ export class Workspace {
       h('div.opt', {}, h('label', {}, hpOff, ' No high-pass filter')),
       h('div.opt', {}, h('label', {}, notch, ' Apply notch filter')),
       // The notch filter's own choices, set in under it.
-      h('div.opt.sub', { role: 'group', 'aria-label': 'Notch filter' }, h('label', {}, n50, ' 50 Hz (UK, Europe)'), h('label', {}, n60, ' 60 Hz (North America)')),
+      h('div.opt.sub', { role: 'group', 'aria-label': 'Notch filter' }, h('label', {}, n50, ' 50 Hz (UK, Europe)'), h('label', {}, n60, ' 60 Hz (North America)'),
+        nOwn ? h('label', {}, nOwn, ` ${own} Hz (this recording's power-line frequency)`) : null),
       h('div.opt.sub', {}, h('label', {}, harm, ' Also remove harmonics (100, 150 Hz … or 120, 180 Hz …)')),
       this._channelColourOption());
   }
@@ -713,7 +725,7 @@ export class Workspace {
     this._refreshFixed();
     this._syncFilterControls();
     local.set(`electrotag.filters|${study.study_id || ''}`, {
-      highpass_enabled: Boolean(nf.highpassHz), highpass_hz: this._highpassHz(), notch_enabled: Boolean(nf.notchHz), notch_hz: nf.notchHz || 50, notch_harmonics: nf.notchHarmonics,
+      highpass_enabled: Boolean(nf.highpassHz), highpass_hz: this._highpassHz(), notch_enabled: Boolean(nf.notchHz), notch_hz: [50, 60].includes(nf.notchHz) ? nf.notchHz : 50, notch_harmonics: nf.notchHarmonics,
     });
     logger.event('state', { filters: this._filtersLog(), ...extra });
   }
@@ -747,7 +759,7 @@ export class Workspace {
     let nf;
     if (filter === 'highpass') nf = { ...f, highpassHz: f.highpassHz ? null : this._highpassHz() };
     else {
-      const back = this._lastNotch || { notchHz: (study.filters && study.filters.notch_hz) || 50, notchHarmonics: Boolean(study.filters && study.filters.notch_harmonics) };
+      const back = this._lastNotch || { notchHz: this.fileNotchHz || (study.filters && study.filters.notch_hz) || 50, notchHarmonics: Boolean(study.filters && study.filters.notch_harmonics) };
       nf = f.notchHz ? { ...f, notchHz: null, notchHarmonics: false } : { ...f, ...back };
     }
     logger.noteInput(`button:without-${filter}`);
@@ -768,9 +780,14 @@ export class Workspace {
     i.hpOn.checked = Boolean(f.highpassHz);
     i.hpOff.checked = !f.highpassHz;
     i.notch.checked = Boolean(f.notchHz);
-    if (f.notchHz) { i.n50.checked = f.notchHz !== 60; i.n60.checked = f.notchHz === 60; }
+    if (f.notchHz) {
+      const own = Boolean(i.nOwn) && f.notchHz === this.fileNotchHz;
+      i.n60.checked = f.notchHz === 60;
+      if (i.nOwn) i.nOwn.checked = own;
+      i.n50.checked = !own && f.notchHz !== 60;
+    }
     i.harm.checked = Boolean(f.notchHarmonics);
-    for (const el of [i.n50, i.n60, i.harm]) el.disabled = this.filtersLocked || !f.notchHz;
+    for (const el of [i.n50, i.n60, i.nOwn, i.harm].filter(Boolean)) el.disabled = this.filtersLocked || !f.notchHz;
   }
 
   _filtersLog() {
