@@ -4,9 +4,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { powerLineFromSidecar, unusablePowerLineWarning, usablePowerLineHz } from '../../electrotag/web/static/js/eeg/register.js';
+import { parsePowerLineHz, powerLineFromSidecar, powerLineWarning, usablePowerLineHz } from '../../electrotag/web/static/js/eeg/register.js';
 import { keptPath, matchRecording, readPowerLines } from '../../electrotag/web/static/js/admin/power_line_read.js';
-import { checkText, givenText, stateText, summaryText } from '../../electrotag/web/static/js/admin/power_line.js';
+import { checkText, givenText, stateText, summaryText, typedHz } from '../../electrotag/web/static/js/admin/power_line.js';
 import { sha256Blob } from '../../electrotag/web/static/js/eeg/sha256.js';
 
 /** A file as a folder chooser gives it, with its path below the folder chosen. */
@@ -16,19 +16,35 @@ function file(path, text) {
   return f;
 }
 
-test('registration reads the frequency as electrotag/app/eeg/power_line.py does', () => {
-  assert.deepEqual(powerLineFromSidecar({ PowerLineFrequency: 50 }), { hz: 50, source: 'eeg_json', value: null });
-  assert.deepEqual(powerLineFromSidecar({ PowerLineFrequency: 60 }), { hz: 60, source: 'eeg_json', value: null });
+test('registration reads the frequency as electrotag/app/eeg/power_line.py does: any number, as it is', () => {
+  const read = (v, kind) => powerLineFromSidecar({ PowerLineFrequency: v }, kind);
+  assert.deepEqual(read(50), { hz: 50, source: 'eeg_json', value: null });
+  assert.deepEqual(read(60), { hz: 60, source: 'eeg_json', value: null });
+  assert.deepEqual(read('50'), { hz: 50, source: 'eeg_json', value: null }, 'a number in quotes');
+  assert.deepEqual(read(' 60.0 '), { hz: 60, source: 'eeg_json', value: null });
+  assert.deepEqual(read(55.5, 'float'), { hz: 55.5, source: 'eeg_json', value: '55.5', confirmed: false });
+  assert.deepEqual(read('49.9'), { hz: 49.9, source: 'eeg_json', value: '49.9', confirmed: false }, 'never rounded');
+  assert.deepEqual(read(100), { hz: 100, source: 'eeg_json', value: '100', confirmed: false });
   assert.deepEqual(powerLineFromSidecar({}), { hz: null, source: 'none', value: null });
-  assert.deepEqual(powerLineFromSidecar({ PowerLineFrequency: null }), { hz: null, source: 'none', value: null });
-  assert.deepEqual(powerLineFromSidecar({ PowerLineFrequency: 'n/a' }), { hz: null, source: 'none', value: 'n/a' });
-  assert.deepEqual(powerLineFromSidecar({ PowerLineFrequency: 55.5 }, 'float'), { hz: null, source: 'none', value: '55.5' });
-  assert.deepEqual(powerLineFromSidecar({ PowerLineFrequency: true }), { hz: null, source: 'none', value: 'True' });
-  assert.deepEqual(powerLineFromSidecar({ PowerLineFrequency: [50] }), { hz: null, source: 'none', value: 'an object or a list' });
+  assert.deepEqual(read(null), { hz: null, source: 'none', value: null });
+  assert.deepEqual(read('n/a'), { hz: null, source: 'none', value: 'n/a' });
+  assert.deepEqual(read('50 Hz'), { hz: null, source: 'none', value: '50 Hz' });
+  assert.deepEqual(read(0), { hz: null, source: 'none', value: '0' });
+  assert.deepEqual(read(-50), { hz: null, source: 'none', value: '-50' });
+  assert.deepEqual(read(true), { hz: null, source: 'none', value: 'True' });
+  assert.deepEqual(read([50]), { hz: null, source: 'none', value: 'an object or a list' });
+  assert.equal(parsePowerLineHz('1e2'), 100);
+  assert.equal(parsePowerLineHz('٥٠'), null, 'ASCII digits only, as Python is asked to read them');
+  assert.equal(parsePowerLineHz(1001), null);
+  assert.equal(usablePowerLineHz('50'), 50);
+  assert.equal(usablePowerLineHz(55), null);
   assert.equal(usablePowerLineHz(true), null);
-  assert.equal(unusablePowerLineWarning({ PowerLineFrequency: 50 }), null);
-  assert.equal(unusablePowerLineWarning({ PowerLineFrequency: 400 }),
-    "eeg.json gives a power-line frequency of 400, which the notch filter cannot use (50 or 60 Hz): choose the recording's power-line frequency in the admin area");
+  assert.equal(powerLineWarning({ PowerLineFrequency: 50 }), null);
+  assert.equal(powerLineWarning({ PowerLineFrequency: '60' }), null);
+  assert.equal(powerLineWarning({ PowerLineFrequency: 400 }),
+    'eeg.json gives a power-line frequency of 400, not 50 or 60 Hz: the study team confirms it in the admin area before the recording is given out');
+  assert.equal(powerLineWarning({ PowerLineFrequency: 'n/a' }),
+    "eeg.json gives a power-line frequency of n/a, which is not a frequency: choose the recording's power-line frequency in the admin area");
 });
 
 test('a registered recording is found in the folder by its path, below a dataset prefix too', () => {
@@ -77,6 +93,12 @@ test('without an eeg.json, the recording is sent as not found there', async () =
 
 test('the card says where each recording stands and what a check found', () => {
   assert.match(stateText({ state: 'unchecked' }), /registered before/);
+  assert.equal(stateText({ state: 'unconfirmed', hz: 55, value: '55' }), 'Its eeg.json says 55 Hz, not 50 or 60 Hz: confirm it, or choose another');
+  assert.equal(typedHz(' 49.5 '), 49.5);
+  assert.equal(typedHz('50 Hz'), null);
+  assert.equal(typedHz('0'), null);
+  assert.match(summaryText({ needed: 1, counts: { unconfirmed: 1 } }), /other than 50 or 60 Hz, to confirm/);
+  assert.match(checkText({ results: [{ result: 'to_confirm' }] }, []), /1 recording gives a frequency other than 50 or 60 Hz: confirm it below/);
   assert.match(stateText({ state: 'missing', value: 'n/a' }), /says n\/a/);
   assert.match(stateText({ state: 'missing', value: null, checked_at: '2026-12-01' }), /looked for again/);
   assert.equal(givenText({ assigned: 2, browsed: true }), 'given to 2 people, in a dataset experts look through: kept');

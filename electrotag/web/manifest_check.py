@@ -382,15 +382,21 @@ def _power_line(v: Any) -> dict[str, Any]:
     the study team at registration (they choose one afterwards, electrotag/web/power_line.py)."""
     if not isinstance(v, dict):
         raise ManifestProblem("power_line must be an object")
+    from electrotag.app.eeg.power_line import MAX_HZ, is_mains, parse_hz
+
     hz = v.get("hz")
-    if hz is not None and (isinstance(hz, bool) or hz not in (50, 60)):
-        raise ManifestProblem("power_line.hz must be 50, 60 or null")
+    if hz is not None and (isinstance(hz, str) or parse_hz(hz) is None):
+        raise ManifestProblem(f"power_line.hz must be a frequency above 0 and at most {MAX_HZ:g} Hz, or null")
     value = v.get("value")
     if value is not None:
         value = _text(value, "power_line.value", limit=200)
-    if hz is not None:
-        return {"hz": int(hz), "source": "eeg_json", "value": None}
-    return {"hz": None, "source": "none", "value": value}
+    if hz is None:
+        return {"hz": None, "source": "none", "value": value}
+    hz = parse_hz(hz)
+    if is_mains(hz):
+        return {"hz": hz, "source": "eeg_json", "value": None}
+    # another frequency, from the eeg.json: the study team confirms it before it is used (never a browser)
+    return {"hz": hz, "source": "eeg_json", "value": value, "confirmed": False}
 
 
 def _usable(m: dict[str, Any]) -> None:

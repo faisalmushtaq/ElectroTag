@@ -78,7 +78,7 @@ export function keyStep(e) {
 /** The study's filters, the notch at the recording's own power-line frequency when its manifest gives it. */
 function studyFilters(me, manifest = null) {
   const f = (me && me.study && me.study.filters) || {};
-  const fileHz = manifest && [50, 60].includes(manifest.power_line_hz) ? manifest.power_line_hz : null;
+  const fileHz = manifest && typeof manifest.power_line_hz === 'number' && manifest.power_line_hz > 0 ? manifest.power_line_hz : null;
   return { highpassHz: f.highpass_enabled === false ? null : (f.highpass_hz || 1.0),
     notchHz: f.notch_enabled === false ? null : (fileHz || f.notch_hz || 50.0), notchHarmonics: Boolean(f.notch_harmonics) };
 }

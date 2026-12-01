@@ -38,7 +38,7 @@ from electrotag.app.eeg.events import (
     events_from_tsv,
 )
 from electrotag.app.eeg.filtering import FilterReport, apply_view_filters
-from electrotag.app.eeg.power_line import power_line_from_sidecar, unusable_warning, usable_hz
+from electrotag.app.eeg.power_line import power_line_from_sidecar, power_line_warning, usable_hz
 from electrotag.app.io.atomic import sha256_file
 from electrotag.app.io.bids import load_json_chain
 from electrotag.app.io.discovery import RecordingFiles
@@ -424,11 +424,12 @@ def load_recording(
             f"eeg.json SamplingFrequency ({sf_json} Hz) differs from the recording ({timing.sfreq} Hz)"
         )
     # The notch filter is set at the recording's own power-line frequency when its eeg.json gives 50 or 60 Hz
-    # (electrotag/app/eeg/power_line.py); the study's setting is used otherwise.
+    # (electrotag/app/eeg/power_line.py); the study's setting is used otherwise, and for another frequency, which the
+    # study team confirms first (electrotag/web/power_line.py).
     plf_hz = usable_hz(eeg_sidecar.get("PowerLineFrequency"))
     if use_power_line and filters.notch_enabled and plf_hz is not None and float(plf_hz) != float(filters.notch_hz):
         filters = replace(filters, notch_hz=float(plf_hz))
-    unusable = unusable_warning(eeg_sidecar)
+    unusable = power_line_warning(eeg_sidecar)
     if unusable:
         warnings_out.append(unusable)
 

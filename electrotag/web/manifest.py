@@ -272,12 +272,24 @@ def public_manifest(m: dict[str, Any], study_scalings: dict[str, float] | None =
     }
 
 
-def power_line_hz(m: dict[str, Any]) -> int | None:
-    """The recording's power-line frequency (50 or 60 Hz) for its notch filter, or None while it is not known: from
-    its eeg.json, or chosen by the study team (electrotag/web/power_line.py)."""
+def _proposed_hz(m: dict[str, Any]) -> int | float | None:
+    from electrotag.app.eeg.power_line import parse_hz
+
     pl = m.get("power_line")
-    hz = pl.get("hz") if isinstance(pl, dict) else None
-    return hz if hz in (50, 60) and not isinstance(hz, bool) else None
+    return parse_hz(pl.get("hz")) if isinstance(pl, dict) and not isinstance(pl.get("hz"), str) else None
+
+
+def power_line_hz(m: dict[str, Any]) -> int | float | None:
+    """The recording's power-line frequency for its notch filter, or None while it is not known: 50 or 60 Hz from its
+    eeg.json, another frequency from it once the study team confirmed it, or one they chose
+    (electrotag/web/power_line.py)."""
+    from electrotag.app.eeg.power_line import is_mains
+
+    hz = _proposed_hz(m)
+    if hz is None:
+        return None
+    pl = m["power_line"]
+    return hz if is_mains(hz) or pl.get("confirmed") is not False else None
 
 
 def power_line_legacy(m: dict[str, Any]) -> bool:
@@ -288,10 +300,13 @@ def power_line_legacy(m: dict[str, Any]) -> bool:
 
 
 def power_line_state(m: dict[str, Any]) -> str:
-    """``known`` (50 or 60 Hz), ``missing`` (its eeg.json gave none the notch filter can use, and no one has chosen
+    """``known`` (:func:`power_line_hz`), ``unconfirmed`` (its eeg.json gives a frequency other than 50 or 60 Hz,
+    which the study team has not confirmed yet), ``missing`` (its eeg.json gave no frequency, and no one has chosen
     one) or ``unchecked`` (registered before ElectroTag read it, 1 December 2026)."""
     if power_line_hz(m) is not None:
         return "known"
+    if _proposed_hz(m) is not None:
+        return "unconfirmed"
     return "missing" if isinstance(m.get("power_line"), dict) else "unchecked"
 
 

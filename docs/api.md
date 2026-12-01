@@ -1140,16 +1140,21 @@ answer to "Electrode positions" (docs/admin_area.md, "Adding recordings from thi
 recordings whose eeg.json gives none; a dataset's default applies there too.
 
 `power_line` is the recording's power-line frequency as its BIDS eeg.json gives it
-(`PowerLineFrequency`, merged as BIDS inherits sidecars): `{"hz": 50 | 60 | null, "source": "eeg_json" |
-"none", "value": null | text}`, `value` being what the sidecar said when the notch filter cannot use it
-(electrotag/app/eeg/power_line.py; the browser builds the same). The server keeps only `hz` and `value`
-from a browser, with `source` following from `hz`; a manifest without `power_line` (from a browser
+(`PowerLineFrequency`, merged as BIDS inherits sidecars): `{"hz": number | null, "source": "eeg_json" |
+"none", "value": null | text}`. Any number above 0 and at most 1000 is taken as it is, never rounded,
+whether written as a number or in quotes (`"50"`; ASCII digits, an optional sign, decimal point and
+exponent); a number other than 50 or 60 adds `"confirmed": false` until the study team confirms it with
+`power_line_set`, and `value` is what the sidecar said when it is not 50 or 60 (anything that is not a
+number gives `"hz": null` with its `value`) (electrotag/app/eeg/power_line.py; the browser builds the
+same). The server keeps only `hz` and `value` from a browser, with `source` and `confirmed` following
+from `hz`; a manifest without `power_line` (from a browser
 older than 1 December 2026) keeps the one the recording had. Registering it in a dataset with a default
 frequency gives a recording without one that default (`"source": "dataset_default"`), and registering
 it again keeps a frequency the study team chose (`"source": "admin"`) while the eeg.json still gives
 none. A manifest registered before 1 December 2026 has no `power_line` (`unchecked`); once it is given
 one, `"legacy": true` stays in it. The power-line operations below add `set_by`, `set_at`,
-`checked_by` and `checked_at`.
+`checked_by` and `checked_at`, and `confirmed_by` and `confirmed_at` to a confirmed frequency; registering
+the recording again with the same frequency keeps the confirmation.
 
 **The example training set.** `set_example_create` makes ElectroTag's example
 set (`electrotag/training/examples.py`: three simulated recordings, two for
@@ -1167,10 +1172,11 @@ ElectroTag installed.
 
 ### Power-line frequency
 
-Each recording's notch filter is set at its power-line frequency, 50 or 60 Hz (`power_line` in the stored
-manifest, above; `power_line_hz` in the Manifest). A recording whose frequency is not known (`missing`: its
-eeg.json gave none the notch filter can use; `unchecked`: registered before 1 December 2026) is given to no
-one while the frequency is needed, that is unless the study fixes the notch filter off for everyone
+Each recording's notch filter is set at its power-line frequency (`power_line` in the stored manifest,
+above; `power_line_hz` in the Manifest, which is null until the frequency is known, and confirmed when it is
+not 50 or 60 Hz). A recording whose frequency is not known (`missing`: its eeg.json gave none; `unconfirmed`:
+its eeg.json gives a frequency other than 50 or 60 Hz, not confirmed yet; `unchecked`: registered before
+1 December 2026) is given to no one while the frequency is needed, that is unless the study fixes the notch filter off for everyone
 (`filters.locked` with `notch_enabled` false; then `power_line_status_get` answers `"required": false` and
 `"needed": 0`, and nothing below is refused or left out): `assign`, `tasks_preview_get` and `tasks_create`, `task_update` with `add_annotator`, `problem_reassign`,
 `programme_set` (for any recording of the set) and `browse_access_set` (for any recording in use of the
@@ -1187,9 +1193,9 @@ written again).
 
 | Operation | Request body | Response | Kind |
 |---|---|---|---|
-| `power_line_status_get` | `{}` | `{"recordings": [{"scope", "recording_id", "file_name", "relative_path", "dataset_id", "dataset_name", "state": "missing" \| "unchecked", "legacy", "value", "retired", "assigned": n, "browsed": bool, "eeg_json_chain": [paths], "eeg_json_fingerprints": {role: {"path", "sha256"}}, "data_file": {"path", "size"}, "checked_at"}], "counts": {"known", "missing", "unchecked"}, "needed": n (0 while not required), "required": bool, "datasets": [{"dataset_id", "name", "default_hz": 50 \| 60 \| null}], "frequencies": [50, 60]}`: the recordings whose frequency is not known, with what the browser needs to find them in a folder | read |
-| `power_line_set` | `{"items"?: [{"scope"?: "study", "recording_id", "hz": 50 \| 60}], "dataset_id"?, "default_hz"?: 50 \| 60 \| null}` | `{"changed": [recording IDs], "dataset_default": null \| {"dataset_id", "default_hz"}, …as power_line_status_get}`: the frequency chosen for some recordings (`"source": "admin"`), and/or a dataset's default (kept in its record as `power_line_default`), which its recordings without a frequency take now and those registered later without one take then (`"source": "dataset_default"`). 400 `bad_request` for another frequency or neither; 404 `unknown_recording`, `unknown_dataset`. Audited | **save** |
-| `power_line_check` | `{"items": [{"scope"?, "recording_id", "found": bool, "value"?: the merged eeg.json's PowerLineFrequency, "sidecars": [{"path", "sha256"}]}]}` (at most 5000) | `{"results": [{"recording_id", "scope", "state", "result": "found" \| "not_found" \| "already" \| "sidecar_changed", "hz"?, "value"?, "message"?}], …as power_line_status_get}`: what the browser read from the recordings' folder chosen again. A sidecar whose path was kept at registration must have the same SHA-256 (`sidecar_changed` otherwise, the recording left as it was); a frequency from the eeg.json or chosen by the study team stays (`already`); without one the dataset's default is taken, or the recording stays `missing`, now checked. Audited | **save** |
+| `power_line_status_get` | `{}` | `{"recordings": [{"scope", "recording_id", "file_name", "relative_path", "dataset_id", "dataset_name", "state": "missing" \| "unconfirmed" \| "unchecked", "legacy", "value", "hz" (the eeg.json's frequency to confirm, or null), "retired", "assigned": n, "browsed": bool, "eeg_json_chain": [paths], "eeg_json_fingerprints": {role: {"path", "sha256"}}, "data_file": {"path", "size"}, "checked_at"}], "counts": {"known", "missing", "unconfirmed", "unchecked"}, "needed": n (0 while not required), "required": bool, "datasets": [{"dataset_id", "name", "default_hz": hz \| null}], "frequencies": [50, 60]}`: the recordings whose frequency is not known (or not confirmed), with what the browser needs to find them in a folder | read |
+| `power_line_set` | `{"items"?: [{"scope"?: "study", "recording_id", "hz"}], "dataset_id"?, "default_hz"?: hz \| null}`, `hz` being any frequency above 0 and at most 1000 Hz (or one in quotes), taken as it is | `{"changed": [recording IDs], "dataset_default": null \| {"dataset_id", "default_hz"}, …as power_line_status_get}`: for some recordings, the frequency their eeg.json gives, confirmed (`"confirmed": true`), or another chosen (`"source": "admin"`); and/or a dataset's default, which never replaces a frequency from the eeg.json (kept in its record as `power_line_default`), which its recordings without a frequency take now and those registered later without one take then (`"source": "dataset_default"`). 400 `bad_request` for another frequency or neither; 404 `unknown_recording`, `unknown_dataset`. Audited | **save** |
+| `power_line_check` | `{"items": [{"scope"?, "recording_id", "found": bool, "value"?: the merged eeg.json's PowerLineFrequency, "sidecars": [{"path", "sha256"}]}]}` (at most 5000) | `{"results": [{"recording_id", "scope", "state", "result": "found" \| "to_confirm" \| "not_found" \| "already" \| "sidecar_changed", "hz"?, "value"?, "message"?}], …as power_line_status_get}`: what the browser read from the recordings' folder chosen again. A sidecar whose path was kept at registration must have the same SHA-256 (`sidecar_changed` otherwise, the recording left as it was); a frequency from the eeg.json or chosen by the study team stays (`already`); without one the dataset's default is taken, or the recording stays `missing`, now checked. Audited | **save** |
 
 ### Before the study starts
 

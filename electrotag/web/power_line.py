@@ -33,7 +33,7 @@ from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any
 
 from electrotag.app.common import now_local_iso
-from electrotag.app.eeg.power_line import POWER_LINE_HZ, usable_hz, value_text
+from electrotag.app.eeg.power_line import MAX_HZ, POWER_LINE_HZ, is_mains, parse_hz, value_text
 from electrotag.web import audit
 from electrotag.web.datasets import DEFAULT_DATASET_ID
 from electrotag.web.errors import ApiError
@@ -62,10 +62,12 @@ def _bad(message: str, code: str = "bad_request") -> ApiError:
     return ApiError(400, code, message)
 
 
-def _hz(value: Any, what: str) -> int:
-    hz = usable_hz(value)
+def _hz(value: Any, what: str) -> int | float:
+    """A frequency the study team chose: any number above 0 Hz (50 and 60 are the mains frequencies), or one in
+    quotes, taken as it is."""
+    hz = parse_hz(value)
     if hz is None:
-        raise _bad(f"{what} must be 50 or 60 (Hz)")
+        raise _bad(f"{what} must be a frequency above 0 and at most {MAX_HZ:g} Hz (the mains are 50 or 60 Hz)")
     return hz
 
 
@@ -108,9 +110,10 @@ class PowerLine:
         whose = "its" if len(rids) == 1 else "their"
         return ApiError(409, "power_line_unknown",
                         f"{audit.count(len(rids), 'recording')} cannot {doing} until {whose} power-line frequency is "
-                        f"known (50 or 60 Hz), which sets the notch filter: {named}. Find it under Data, Power-line "
+                        f"known, which sets the notch filter: {named}. Find it under Recordings, Power-line "
                         "frequency: choose the recordings' folder again so that ElectroTag reads it from their "
-                        "eeg.json, or choose it yourself.", recording_ids=rids[:200], n=len(rids))
+                        "eeg.json, confirm a frequency other than 50 or 60 Hz that it gives, or choose it yourself.",
+                        recording_ids=rids[:200], n=len(rids))
 
     def require_known(self, manifests: Iterable[dict[str, Any]], doing: str = "be given to anyone") -> None:
         """Refuse (409 ``power_line_unknown``) when any of ``manifests`` lacks a power-line frequency."""
@@ -131,9 +134,9 @@ class PowerLine:
         return self.blocks(head) and not head.get("power_line_legacy", True)
 
     # ------------------------------------------------------------- the dataset's default
-    def dataset_default(self, dataset_id: str | None) -> int | None:
+    def dataset_default(self, dataset_id: str | None) -> int | float | None:
         rec = self.service.datasets.dataset_record(dataset_id or "") if dataset_id else None
-        return usable_hz((rec or {}).get("power_line_default"))
+        return parse_hz((rec or {}).get("power_line_default"))
 
     def on_register(self, m: dict[str, Any], user: User, old: dict[str, Any] | None = None) -> dict[str, Any]:
         """A manifest being registered (``old``: the one it replaces). A recording registered before 1 December 2026
@@ -175,6 +178,7 @@ class PowerLine:
                         "relative_path": m.get("relative_path") or m["recording_id"],
                         "dataset_id": did, "dataset_name": (datasets.get(did) or {}).get("name", "") if did else "",
                         "state": state, "legacy": power_line_legacy(m), "value": pl.get("value"),
+                        "hz": pl.get("hz") if state == "unconfirmed" else None,
                         "retired": bool(reg.get("retired")),
                         "assigned": assigned.get((m["scope"], m["recording_id"]), 0),
                         "browsed": did in browsed if did else False,
@@ -188,11 +192,10 @@ class PowerLine:
     def op_power_line_status_get(self, user: User, body: dict[str, Any]) -> dict[str, Any]:
         """The recordings whose power-line frequency is not known, the counts and the datasets' defaults."""
         rows = self._rows()
-        counts = {"unchecked": sum(1 for r in rows if r["state"] == "unchecked"),
-                  "missing": sum(1 for r in rows if r["state"] == "missing")}
-        counts["known"] = sum(1 for m in self.store.manifests()) - counts["unchecked"] - counts["missing"]
+        counts = {k: sum(1 for r in rows if r["state"] == k) for k in ("unchecked", "missing", "unconfirmed")}
+        counts["known"] = sum(1 for m in self.store.manifests()) - sum(counts.values())
         defaults = [{"dataset_id": d["dataset_id"], "name": d.get("name", ""),
-                     "default_hz": usable_hz(d.get("power_line_default"))}
+                     "default_hz": parse_hz(d.get("power_line_default"))}
                     for d in self.service.datasets.all_datasets() if d.get("state", "active") != "removed"]
         required = self.required
         # ``needed`` is what blocks giving recordings out (and what the admin area's notice counts): none while the
@@ -228,34 +231,41 @@ class PowerLine:
         return {"legacy": pl is None or bool(pl.get("legacy")), "value": (pl or {}).get("value")}
 
     def op_power_line_set(self, user: User, body: dict[str, Any]) -> dict[str, Any]:
-        """Choose the frequency: ``{"items": [{"scope"?, "recording_id", "hz": 50 | 60}]}`` for some recordings, and/or
-        ``{"dataset_id", "default_hz": 50 | 60 | null}`` for a dataset: its recordings without a known frequency
-        take it now (their eeg.json is still read first when the folder is chosen again: ``power_line_check`` replaces a
-        default with what the sidecar says), and so do those registered in it later without one."""
+        """Choose the frequency: ``{"items": [{"scope"?, "recording_id", "hz"}]}`` for some recordings, and/or
+        ``{"dataset_id", "default_hz": hz | null}`` for a dataset: its recordings without a frequency (none from their
+        eeg.json) take it now, and so do those registered in it later without one. ``hz`` is any frequency above 0 Hz
+        (or one in quotes), taken as it is. Choosing for a recording the frequency its eeg.json gives confirms it
+        (``confirmed``: a frequency other than 50 or 60 Hz waits for this); another is the study team's choice
+        (``"source": "admin"``)."""
         now = now_local_iso()
         changed: list[str] = []
         if body.get("items") is not None:
             for it, m in self._manifests(body.get("items"), "items"):
                 hz = _hz(it.get("hz"), "hz")
-                if power_line_hz(m) == hz and (m.get("power_line") or {}).get("source") == "admin":
+                pl = m.get("power_line") if isinstance(m.get("power_line"), dict) else {}
+                if power_line_hz(m) == hz and (pl.get("source") == "admin" or pl.get("confirmed") is True):
                     continue
-                self.store.add_manifest({**m, "power_line": {"hz": hz, "source": "admin", **self._kept(m),
-                                                             "set_by": user.annotator_id, "set_at": now}})
+                if pl.get("source") == "eeg_json" and parse_hz(pl.get("hz")) == hz:
+                    # the eeg.json's own frequency, confirmed (one that is 50 or 60 Hz needs no confirming)
+                    new = {**pl, "confirmed": True, "confirmed_by": user.annotator_id, "confirmed_at": now}
+                else:
+                    new = {"hz": hz, "source": "admin", **self._kept(m), "set_by": user.annotator_id, "set_at": now}
+                self.store.add_manifest({**m, "power_line": new})
                 changed.append(m["recording_id"])
         default_changed = None
         if "dataset_id" in body:
             rec = self.service.datasets.need_dataset(body.get("dataset_id"))
             did = rec["dataset_id"]
             default = None if body.get("default_hz") is None else _hz(body.get("default_hz"), "default_hz")
-            if usable_hz(rec.get("power_line_default")) != default:
+            if parse_hz(rec.get("power_line_default")) != default:
                 self.service.datasets.set_field(user, did, "power_line_default", default)
                 default_changed = {"dataset_id": did, "default_hz": default}
             if default is not None:
                 for m in self.store.manifests():
                     if m["scope"] != SCOPE_STUDY or (dataset_of(m) or DEFAULT_DATASET_ID) != did:
                         continue
-                    if power_line_hz(m) is not None:
-                        continue
+                    if power_line_state(m) not in ("missing", "unchecked"):
+                        continue  # known, or a frequency from its eeg.json that waits to be confirmed
                     self.store.add_manifest({**m, "power_line": {"hz": default, "source": "dataset_default",
                                                                  **self._kept(m), "set_by": user.annotator_id,
                                                                  "set_at": now}})
@@ -276,8 +286,10 @@ class PowerLine:
         """What the browser read from the recordings' folder chosen again: ``{"items": [{"scope"?, "recording_id",
         "found": bool, "value"?: the merged eeg.json's PowerLineFrequency, "sidecars": [{"path", "sha256"}]}]}``. A
         sidecar whose path was kept at registration must have the same fingerprint (409 ``sidecar_changed`` names it,
-        and nothing of that recording changes). A frequency the notch filter can use is kept (``eeg_json``); without
-        one, the dataset's default if it has one, or the recording stays ``missing``, now checked."""
+        and nothing of that recording changes). A frequency is kept (``eeg_json``): 50 or 60 Hz is known at once, and
+        another waits for the study team to confirm it (``unconfirmed``, result ``to_confirm``), unless they confirmed
+        that frequency for the recording before; without one, the dataset's default if it has one, or the recording
+        stays ``missing``, now checked."""
         now = now_local_iso()
         results = []
         for it, m in self._manifests(body.get("items"), "items"):
@@ -304,11 +316,16 @@ class PowerLine:
             raw = it.get("value") if it.get("found") else None
             if raw is not None and not isinstance(raw, (str, int, float)):
                 raw = "an object or a list"
-            hz = usable_hz(raw)
-            base = {**self._kept(m), "value": None if raw is None or hz is not None else value_text(raw),
-                    "checked_at": now, "checked_by": user.annotator_id}
-            if hz is not None:
+            hz = parse_hz(raw)
+            said = None if raw is None or (hz is not None and is_mains(hz)) else value_text(raw)
+            base = {**self._kept(m), "value": said, "checked_at": now, "checked_by": user.annotator_id}
+            if hz is not None and is_mains(hz):
                 pl = {**base, "hz": hz, "source": "eeg_json"}
+            elif hz is not None:
+                before = m.get("power_line") if isinstance(m.get("power_line"), dict) else {}
+                same = parse_hz(before.get("hz")) == hz and before.get("confirmed") is True
+                pl = {**base, "hz": hz, "source": "eeg_json", "confirmed": same,
+                      **({k: before[k] for k in ("confirmed_by", "confirmed_at") if k in before} if same else {})}
             else:
                 study = m["scope"] == SCOPE_STUDY
                 default = self.dataset_default(dataset_of(m) or DEFAULT_DATASET_ID) if study else None
@@ -316,14 +333,17 @@ class PowerLine:
                       if default is not None else {**base, "hz": None, "source": "none"})
             new = {**m, "power_line": pl}
             self.store.add_manifest(new)
-            results.append({"recording_id": rid, "scope": m["scope"], "state": power_line_state(new),
-                            "result": "found" if hz is not None else "not_found", "hz": power_line_hz(new),
-                            "value": pl.get("value")})
+            state = power_line_state(new)
+            results.append({"recording_id": rid, "scope": m["scope"], "state": state,
+                            "result": ("not_found" if hz is None else "to_confirm" if state == "unconfirmed"
+                                       else "found"),
+                            "hz": power_line_hz(new) if state != "unconfirmed" else hz, "value": pl.get("value")})
         found = sum(1 for r in results if r["result"] == "found")
         self._audit(user, "power_line_check", "Read the power-line frequency of "
                     f"{audit.count(len(results), 'recording')} from their eeg.json: found for {found}",
                     recording_ids=[r["recording_id"] for r in results][:500], found=found,
                     not_found=sum(1 for r in results if r["result"] == "not_found"),
+                    to_confirm=sum(1 for r in results if r["result"] == "to_confirm"),
                     sidecar_changed=sum(1 for r in results if r["result"] == "sidecar_changed"))
         return {"results": results, **self.op_power_line_status_get(user, {})}
 
@@ -341,13 +361,17 @@ def keep_on_register(m: dict[str, Any], old: dict[str, Any] | None) -> dict[str,
     if pl.get("hz") is None and old_pl is not None and power_line_hz(old) is not None and old_pl.get("source") in (
             "admin", "dataset_default", "command"):
         pl = {**copy.deepcopy(old_pl), "legacy": bool(pl.get("legacy")), "value": pl.get("value")}
+    elif pl.get("confirmed") is False and old_pl is not None and old_pl.get("confirmed") is True and parse_hz(
+            old_pl.get("hz")) == parse_hz(pl.get("hz")):
+        # the same frequency as the study team confirmed before
+        pl = {**pl, "confirmed": True, **{k: old_pl[k] for k in ("confirmed_by", "confirmed_at") if k in old_pl}}
     return {**m, "power_line": pl}
 
 
-def with_default(m: dict[str, Any], hz: int | None, source: str = "command") -> dict[str, Any]:
-    """``m`` with the frequency ``hz`` (50 or 60) when it has none of its own (``electrotag-web register
-    --power-line``, and the demonstration, whose simulated recordings carry 50 Hz mains)."""
-    if hz is None or power_line_hz(m) is not None:
+def with_default(m: dict[str, Any], hz: int | float | None, source: str = "command") -> dict[str, Any]:
+    """``m`` with the frequency ``hz`` when its eeg.json gives none (``electrotag-web register --power-line``, and the
+    demonstration, whose simulated recordings carry 50 Hz mains); one its eeg.json gives, confirmed or not, stays."""
+    if hz is None or power_line_state(m) not in ("missing", "unchecked"):
         return m
     pl = m.get("power_line") if isinstance(m.get("power_line"), dict) else {"value": None}
     return {**m, "power_line": {**pl, "hz": _hz(hz, "the power-line frequency"), "source": source}}

@@ -544,27 +544,36 @@ chooser does (from an electrodes.tsv opened with the recording, or from standard
 ### Power-line frequency
 
 Each recording's notch filter is set at the power-line (mains) frequency of the place where it was
-recorded, 50 Hz or 60 Hz, so that a study can hold recordings from countries with either side by
+recorded, so that a study can hold recordings from countries with 50 Hz and 60 Hz mains side by
 side. Registration reads it from the recording's BIDS eeg.json (`PowerLineFrequency`, inherited from
 the folders above it as BIDS allows), and annotators, experts and trainees then see that recording
 with its notch filter at that frequency, whatever the study's setting (which still decides whether
-the notch filter is on, and its harmonics). A recording whose eeg.json gives no frequency, or one the
-notch filter cannot use (anything but 50 or 60), is registered with a warning, and it cannot be given
-to anyone, in an assignment, a task, a hand-out, a training programme or a dataset for experts to
-look through, until its frequency is known. Assigning "all" recordings, a share-out and a hand-out
+the notch filter is on, and its harmonics). Any number is taken as the frequency, written as a
+number or as a number in quotes (`"50"`), exactly as it is, without rounding. Mains are 50 Hz or
+60 Hz, so a recording whose eeg.json gives another number (`55`, `49.9`, `100`) is registered with a
+warning and flagged for you to confirm; one whose eeg.json gives no frequency, or something that is
+not a number (`"n/a"`, `"50 Hz"`, `true`), is registered with a warning too. Either way it cannot be
+given to anyone, in an assignment, a task, a hand-out, a training programme or a dataset for experts
+to look through, until its frequency is known and, when it is not 50 or 60 Hz, confirmed; until then
+it opens with the study's notch setting. Assigning "all" recordings, a share-out and a hand-out
 leave such recordings out, with the reason; naming one is refused with the list of those that need
 a frequency.
 
-The Power-line frequency card at the top of Recordings lists the recordings without one, and a
-notice at the top of the admin area says how many there are whenever you sign in. For each, find the
-frequency in one of three ways. Choose their folder… (or Choose their files…) reads it from the
+The Power-line frequency card at the top of Recordings lists the recordings without one, and those
+waiting for you to confirm theirs, and a notice at the top of the admin area says how many there
+are whenever you sign in. To confirm a frequency other than 50 or 60 Hz as the eeg.json gives it,
+tick the recordings and choose Confirm the frequency their eeg.json gives; the notch filter is then
+at that frequency, and the confirmation holds when the same recording is registered again with the
+same frequency. Otherwise, find the frequency in one of three ways. Choose their folder… (or Choose their files…) reads it from the
 recordings' own eeg.json: choose the folder you registered them from, and only the eeg.json files of
 the recordings listed are read, each checked against the fingerprint kept when the recording was
 registered (a sidecar that has changed since is named, and the recording left as it was) and the
-data file checked by its size. Otherwise tick recordings and choose 50 or 60 Hz for them, or choose a
-default for a dataset: its recordings without a frequency take the default at once, and so do those
-registered in it later without one in their eeg.json. A frequency from the eeg.json always comes
-first, and registering a recording again keeps a frequency you chose for it when its eeg.json still
+data file checked by its size; a frequency other than 50 or 60 Hz found there waits for you to
+confirm it. Otherwise tick recordings and choose 50 Hz, 60 Hz or Another frequency… (typed in Hz,
+taken as it is) for them, or choose a default for a dataset in the same way: its recordings without
+a frequency take the default at once, and so do those registered in it later without one in their
+eeg.json. A frequency from the eeg.json always comes first (a default never replaces one waiting to
+be confirmed), and registering a recording again keeps a frequency you chose for it when its eeg.json still
 gives none. Every choice is written to the audit log.
 
 While the study fixes the notch filter off for everyone (Study settings, Display filters: the notch

@@ -569,7 +569,7 @@ export async function buildManifest(recording, options = {}) {
     }
     // the notch filter at the recording's own power-line frequency (electrotag/app/eeg/power_line.py)
     const powerLine = powerLineFromSidecar(eegSidecar.merged, eegSidecar.numberText.get("PowerLineFrequency"));
-    const unusable = unusablePowerLineWarning(eegSidecar.merged, eegSidecar.numberText.get("PowerLineFrequency"));
+    const unusable = powerLineWarning(eegSidecar.merged, eegSidecar.numberText.get("PowerLineFrequency"));
     if (unusable) warnings.push(unusable);
 
     // stretches without data and discontinuities (loading._acquisition_gaps, _discontinuities)
@@ -652,7 +652,7 @@ export async function buildManifest(recording, options = {}) {
         else jsFilters.highpassHz = f.highpass_hz;
       }
       if (f.notch_enabled) {
-        const nf = powerLine.hz ? { ...f, notch_hz: powerLine.hz } : f;
+        const nf = isMains(powerLine.hz) ? { ...f, notch_hz: powerLine.hz } : f; // another waits to be confirmed
         if (!notchFrequencies(nf, sfreq).length) {
           warnings.push(`Filters: Notch at ${pyFloatRepr(nf.notch_hz)} Hz skipped: not below Nyquist (${pyFloatRepr(sfreq / 2)} Hz)`);
         } else jsFilters.notchHz = nf.notch_hz;
@@ -740,12 +740,29 @@ export async function buildManifest(recording, options = {}) {
   }
 }
 
-/** The power-line frequencies the notch filter is set at (electrotag/app/eeg/power_line.py, POWER_LINE_HZ). */
+/** The mains frequencies of the world (electrotag/app/eeg/power_line.py, POWER_LINE_HZ): another is confirmed first. */
 export const POWER_LINE_HZ = Object.freeze([50, 60]);
+/** The highest frequency taken (power_line.MAX_HZ). */
+export const POWER_LINE_MAX_HZ = 1000;
+/** A number written as text (power_line.NUMBER_TEXT). */
+const NUMBER_TEXT = /^\s*[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?\s*$/;
 
-/** 50 or 60 when `v` is that number (never a boolean), else null (power_line.usable_hz). */
+/** The frequency `v` gives: a number (never a boolean) or a number in quotes, above 0 and at most 1000 (power_line.parse_hz). */
+export function parsePowerLineHz(v) {
+  if (typeof v !== "number" && !(typeof v === "string" && NUMBER_TEXT.test(v))) return null;
+  const x = Number(v);
+  return Number.isFinite(x) && x > 0 && x <= POWER_LINE_MAX_HZ ? x : null;
+}
+
+/** 50 or 60 Hz (power_line.is_mains). */
+export function isMains(hz) {
+  return hz === 50 || hz === 60;
+}
+
+/** 50 or 60 when `v` gives that frequency, else null (power_line.usable_hz). */
 export function usablePowerLineHz(v) {
-  return typeof v === "number" && (v === 50 || v === 60) ? v : null;
+  const hz = parsePowerLineHz(v);
+  return hz !== null && isMains(hz) ? hz : null;
 }
 
 /** What the sidecar said, as Python prints it (power_line.value_text); `kind` is the number's text as read. */
@@ -757,16 +774,21 @@ function powerLineValueText(v, kind) {
 export function powerLineFromSidecar(sidecar, kind) {
   const v = sidecar ? sidecar.PowerLineFrequency : undefined;
   if (v === undefined || v === null) return { hz: null, source: "none", value: null };
-  const hz = usablePowerLineHz(v);
-  return hz ? { hz, source: "eeg_json", value: null } : { hz: null, source: "none", value: powerLineValueText(v, kind) };
+  const hz = parsePowerLineHz(v);
+  if (hz === null) return { hz: null, source: "none", value: powerLineValueText(v, kind) };
+  if (isMains(hz)) return { hz, source: "eeg_json", value: null };
+  return { hz, source: "eeg_json", value: powerLineValueText(v, kind), confirmed: false };
 }
 
-/** The registration's warning for a power-line frequency the notch filter cannot use (power_line.unusable_warning). */
-export function unusablePowerLineWarning(sidecar, kind) {
+/** The registration's warning for a power-line frequency other than 50 or 60 Hz, or not a number (power_line.power_line_warning). */
+export function powerLineWarning(sidecar, kind) {
   const v = sidecar ? sidecar.PowerLineFrequency : undefined;
-  if (v === undefined || v === null || usablePowerLineHz(v) !== null) return null;
-  return `eeg.json gives a power-line frequency of ${powerLineValueText(v, kind)}, which the notch filter cannot use ` +
-    "(50 or 60 Hz): choose the recording's power-line frequency in the admin area";
+  if (v === undefined || v === null) return null;
+  const hz = parsePowerLineHz(v);
+  const said = powerLineValueText(v, kind);
+  if (hz === null) return `eeg.json gives a power-line frequency of ${said}, which is not a frequency: choose the recording's power-line frequency in the admin area`;
+  if (isMains(hz)) return null;
+  return `eeg.json gives a power-line frequency of ${said}, not 50 or 60 Hz: the study team confirms it in the admin area before the recording is given out`;
 }
 
 /**

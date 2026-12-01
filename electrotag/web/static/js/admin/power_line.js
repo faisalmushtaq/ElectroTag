@@ -8,14 +8,50 @@
 
 import { h, clear } from '../ui/dom.js';
 import { CAN_CHOOSE_FOLDER, acceptFiles } from '../util.js';
-import { actionButton, card, dataTable, messageArea, recordingName, select } from './ui.js';
+import { actionButton, card, dataTable, messageArea, recordingName, select, textInput } from './ui.js';
 import { plural } from './model.js';
 
-const FREQUENCIES = [['50', '50 Hz (UK, Europe, most of Asia, Africa, Australia)'], ['60', '60 Hz (North and Central America, parts of South America, Korea, Taiwan)']];
+const FREQUENCIES = [['50', '50 Hz (UK, Europe, most of Asia, Africa, Australia)'], ['60', '60 Hz (North and Central America, parts of South America, Korea, Taiwan)'], ['other', 'Another frequency…']];
+
+/** A frequency typed by the study team: any number above 0 and at most 1000 Hz, taken as it is (null otherwise). */
+export function typedHz(text) {
+  const t = String(text || '').trim();
+  if (!/^[+]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?$/.test(t)) return null;
+  const x = Number(t);
+  return Number.isFinite(x) && x > 0 && x <= 1000 ? x : null;
+}
+
+/** A choice of 50 Hz, 60 Hz or another frequency typed in: {el, value(): number | null | undefined} (undefined: none chosen). */
+function frequencyChoice(first, label, log) {
+  const sel = select([['', first], ...FREQUENCIES], '');
+  sel.setAttribute('aria-label', label);
+  sel.dataset.log = log;
+  const other = textInput({ placeholder: 'Hz, for example 55' });
+  other.setAttribute('aria-label', `${label}: another frequency in Hz`);
+  other.setAttribute('inputmode', 'decimal');
+  other.hidden = true;
+  sel.addEventListener('change', () => { other.hidden = sel.value !== 'other'; });
+  return {
+    el: h('span.row.wrap', {}, sel, other),
+    set(hz) {
+      if (hz == null) { sel.value = ''; other.hidden = true; return; }
+      if (hz === 50 || hz === 60) { sel.value = String(hz); other.hidden = true; return; }
+      sel.value = 'other'; other.value = String(hz); other.hidden = false;
+    },
+    value() {
+      if (!sel.value) return undefined;
+      if (sel.value !== 'other') return Number(sel.value);
+      const hz = typedHz(other.value);
+      if (hz === null) throw new Error('Type the frequency in Hz: a number above 0 and at most 1000.');
+      return hz;
+    },
+  };
+}
 
 /** Where a recording stands, in words. */
 export function stateText(r) {
   if (r.state === 'unchecked') return 'Not looked for yet: registered before ElectroTag read it';
+  if (r.state === 'unconfirmed') return `Its eeg.json says ${r.value || r.hz} Hz, not 50 or 60 Hz: confirm it, or choose another`;
   if (r.value != null && r.value !== '') return `Its eeg.json says ${r.value}, which the notch filter cannot use`;
   return r.checked_at ? 'Not in its eeg.json (looked for again)' : 'Not in its eeg.json';
 }
@@ -40,7 +76,8 @@ export function summaryText(status) {
   if (!n) return 'Every recording\'s power-line frequency is known: each one\'s notch filter is set at it.';
   const parts = [];
   if (c.unchecked) parts.push(`${plural(c.unchecked, 'recording')} registered before ElectroTag read it from the eeg.json`);
-  if (c.missing) parts.push(`${plural(c.missing, 'recording')} whose eeg.json gives none the notch filter can use`);
+  if (c.missing) parts.push(`${plural(c.missing, 'recording')} whose eeg.json gives none`);
+  if (c.unconfirmed) parts.push(`${plural(c.unconfirmed, 'recording')} whose eeg.json gives a frequency other than 50 or 60 Hz, to confirm`);
   return `${plural(n, 'recording')} ${n === 1 ? 'has' : 'have'} no power-line frequency yet (${parts.join('; ')}). `
     + 'They cannot be given to anyone until it is known. What was given out already stays given, with the notch filter at the study\'s setting meanwhile.';
 }
@@ -50,8 +87,10 @@ export function checkText(out, notFound) {
   const r = (out && out.results) || [];
   const found = r.filter((x) => x.result === 'found').length;
   const none = r.filter((x) => x.result === 'not_found').length;
+  const toConfirm = r.filter((x) => x.result === 'to_confirm').length;
   const changed = r.filter((x) => x.result === 'sidecar_changed');
   const parts = [`Found the power-line frequency of ${plural(found, 'recording')} in their eeg.json.`];
+  if (toConfirm) parts.push(`${plural(toConfirm, 'recording')} ${toConfirm === 1 ? 'gives' : 'give'} a frequency other than 50 or 60 Hz: confirm ${toConfirm === 1 ? 'it' : 'them'} below.`);
   if (none) parts.push(`${plural(none, 'recording')} ${none === 1 ? 'has' : 'have'} none there: choose it below.`);
   if (changed.length) parts.push(changed.map((x) => x.message).join(' '));
   const away = (notFound || []).filter((x) => x.reason === 'not_in_folder').length;
@@ -68,8 +107,9 @@ export function powerLineCard(section) {
   const summary = h('p', { 'data-part': 'power-line-summary' });
   const body = h('div.power-line-body');
   const el = card('Power-line frequency',
-    h('p.caption', {}, 'Each recording\'s notch filter is set at the power-line (mains) frequency of the place it was recorded, 50 or 60 Hz, read from its BIDS eeg.json (PowerLineFrequency) when it is registered. '
-      + 'A recording without one cannot be given to anyone until you find it: choose the recordings\' folder again so that ElectroTag reads it, or choose it yourself.'),
+    h('p.caption', {}, 'Each recording\'s notch filter is set at the power-line (mains) frequency of the place it was recorded, read from its BIDS eeg.json (PowerLineFrequency) when it is registered. '
+      + 'A recording without one cannot be given to anyone until you find it: choose the recordings\' folder again so that ElectroTag reads it, or choose it yourself. '
+      + 'Mains are 50 or 60 Hz, so a recording whose eeg.json gives another frequency waits until you confirm it, or choose another.'),
     summary, msg, body);
   el.dataset.card = 'power-line';
   let status = null;
@@ -103,33 +143,39 @@ export function powerLineCard(section) {
   folderBtn.hidden = !CAN_CHOOSE_FOLDER;
   const filesBtn = actionButton('Choose their files…', { kind: CAN_CHOOSE_FOLDER ? '' : 'primary', working: 'Reading…', msg, log: 'power-line-check-files', onClick: () => check(false) });
 
-  const hz = select([['', 'Choose…'], ...FREQUENCIES], '');
-  hz.setAttribute('aria-label', 'Power-line frequency for the recordings ticked');
-  hz.dataset.log = 'power-line-hz';
+  const hz = frequencyChoice('Choose…', 'Power-line frequency for the recordings ticked', 'power-line-hz');
   const setBtn = actionButton('Set it for the recordings ticked', { working: 'Saving…', msg, log: 'power-line-set', onClick: async () => {
     const rows = table ? table.selectedRows() : [];
     if (!rows.length) throw new Error('Tick the recordings first.');
-    if (!hz.value) throw new Error('Choose 50 or 60 Hz.');
-    const out = await area.write('power_line_set', { items: rows.map((r) => ({ scope: r.scope, recording_id: r.recording_id, hz: Number(hz.value) })) });
+    const value = hz.value();
+    if (value === undefined) throw new Error('Choose 50 Hz, 60 Hz or another frequency.');
+    const out = await area.write('power_line_set', { items: rows.map((r) => ({ scope: r.scope, recording_id: r.recording_id, hz: value })) });
     draw(out);
-    msg.show('success', `The notch filter of ${plural(out.changed.length, 'recording')} is now at ${hz.value} Hz.`);
+    msg.show('success', `The notch filter of ${plural(out.changed.length, 'recording')} is now at ${value} Hz.`);
+  } });
+  // a frequency other than 50 or 60 Hz from the eeg.json, confirmed as it is
+  const confirmBtn = actionButton('Confirm the frequency their eeg.json gives', { working: 'Confirming…', msg, log: 'power-line-confirm', onClick: async () => {
+    const rows = (table ? table.selectedRows() : []).filter((r) => r.state === 'unconfirmed');
+    if (!rows.length) throw new Error('Tick recordings whose eeg.json gives a frequency to confirm.');
+    const out = await area.write('power_line_set', { items: rows.map((r) => ({ scope: r.scope, recording_id: r.recording_id, hz: r.hz })) });
+    draw(out);
+    msg.show('success', `Confirmed the frequency of ${plural(out.changed.length, 'recording')} as their eeg.json gives it.`);
   } });
   const dataset = select([], '');
   dataset.setAttribute('aria-label', 'Dataset');
   dataset.dataset.log = 'power-line-dataset';
-  const defaultHz = select([['', 'No default'], ...FREQUENCIES], '');
-  defaultHz.setAttribute('aria-label', 'The dataset\'s default power-line frequency');
-  defaultHz.dataset.log = 'power-line-default';
+  const defaultHz = frequencyChoice('No default', 'The dataset\'s default power-line frequency', 'power-line-default');
   dataset.addEventListener('change', () => {
     const d = ((status && status.datasets) || []).find((x) => x.dataset_id === dataset.value);
-    defaultHz.value = d && d.default_hz ? String(d.default_hz) : '';
+    defaultHz.set(d && d.default_hz ? d.default_hz : null);
   });
   const defaultBtn = actionButton('Make it the dataset\'s default', { working: 'Saving…', msg, log: 'power-line-set-default', onClick: async () => {
     if (!dataset.value) throw new Error('Choose the dataset.');
-    const out = await area.write('power_line_set', { dataset_id: dataset.value, default_hz: defaultHz.value ? Number(defaultHz.value) : null });
+    const value = defaultHz.value();
+    const out = await area.write('power_line_set', { dataset_id: dataset.value, default_hz: value === undefined ? null : value });
     draw(out);
-    msg.show('success', defaultHz.value
-      ? `${defaultHz.value} Hz is the default of the dataset: ${plural(out.changed.length, 'recording')} without a frequency took it, and so will those registered in it later without one.`
+    msg.show('success', value !== undefined
+      ? `${value} Hz is the default of the dataset: ${plural(out.changed.length, 'recording')} without a frequency took it, and so will those registered in it later without one.`
       : 'The dataset has no default now; the recordings that took it keep it.');
   } });
 
@@ -143,7 +189,7 @@ export function powerLineCard(section) {
     for (const d of s.datasets || []) dataset.append(h('option', { value: d.dataset_id }, `${d.name || d.dataset_id}${d.default_hz ? ` (default ${d.default_hz} Hz)` : ''}`));
     if ((s.datasets || []).some((d) => d.dataset_id === keep)) dataset.value = keep;
     dataset.dispatchEvent(new Event('change'));
-    const defaults = h('div.row.wrap.controls', {}, h('span', {}, 'Default for a dataset:'), dataset, defaultHz, defaultBtn);
+    const defaults = h('div.row.wrap.controls', {}, h('span', {}, 'Default for a dataset:'), dataset, defaultHz.el, defaultBtn);
     if (!(s.recordings || []).length) { body.append(h('details.power-line-defaults', {}, h('summary', {}, 'Defaults for datasets'), h('p.caption', {}, 'A dataset\'s default is the frequency of its recordings registered without one in their eeg.json.'), defaults)); return; }
     table = dataTable([
       { title: 'Recording', sort: (r) => r.recording_id, render: (r) => h('span', {}, recordingName(r.recording_id, r.file_name), h('span.caption.block', {}, r.dataset_name || r.scope)) },
@@ -152,7 +198,7 @@ export function powerLineCard(section) {
     ], s.recordings || [], { rowKey: (r) => `${r.scope}|${r.recording_id}`, selectable: true, sortable: true, pageSize: 25, empty: 'Nothing to do.' });
     body.append(h('div.row.wrap.controls', {}, folderBtn, filesBtn),
       h('p.caption', {}, 'Choose the folder you registered the recordings from (the dataset folder): only their eeg.json files are read, and checked against those registered.'),
-      table, h('div.row.wrap.controls', {}, hz, setBtn), defaults);
+      table, h('div.row.wrap.controls', {}, hz.el, setBtn, (s.counts && s.counts.unconfirmed) ? confirmBtn : null), defaults);
   }
 
   return {

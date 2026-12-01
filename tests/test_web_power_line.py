@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from electrotag.app.eeg.events import OriginalEvents
-from electrotag.app.eeg.power_line import power_line_from_sidecar, unusable_warning, usable_hz
+from electrotag.app.eeg.power_line import parse_hz, power_line_from_sidecar, power_line_warning, usable_hz
 from electrotag.web import admin as admin_mod
 from electrotag.web.errors import ApiError
 from electrotag.web.manifest import (
@@ -104,8 +104,15 @@ def _refused(fn, code: str) -> ApiError:
     ({}, {"hz": None, "source": "none", "value": None}),
     (None, {"hz": None, "source": "none", "value": None}),
     ({"PowerLineFrequency": None}, {"hz": None, "source": "none", "value": None}),
+    ({"PowerLineFrequency": "50"}, {"hz": 50, "source": "eeg_json", "value": None}),
+    ({"PowerLineFrequency": " 60.0 "}, {"hz": 60, "source": "eeg_json", "value": None}),
+    ({"PowerLineFrequency": 55.5}, {"hz": 55.5, "source": "eeg_json", "value": "55.5", "confirmed": False}),
+    ({"PowerLineFrequency": "49.9"}, {"hz": 49.9, "source": "eeg_json", "value": "49.9", "confirmed": False}),
+    ({"PowerLineFrequency": 100}, {"hz": 100, "source": "eeg_json", "value": "100", "confirmed": False}),
     ({"PowerLineFrequency": "n/a"}, {"hz": None, "source": "none", "value": "n/a"}),
-    ({"PowerLineFrequency": 55.5}, {"hz": None, "source": "none", "value": "55.5"}),
+    ({"PowerLineFrequency": "50 Hz"}, {"hz": None, "source": "none", "value": "50 Hz"}),
+    ({"PowerLineFrequency": 0}, {"hz": None, "source": "none", "value": "0"}),
+    ({"PowerLineFrequency": -50}, {"hz": None, "source": "none", "value": "-50"}),
     ({"PowerLineFrequency": True}, {"hz": None, "source": "none", "value": "True"}),
     ({"PowerLineFrequency": [50]}, {"hz": None, "source": "none", "value": "an object or a list"}),
 ])
@@ -113,13 +120,20 @@ def test_the_frequency_is_read_from_the_eeg_json(sidecar: dict | None, expected:
     assert power_line_from_sidecar(sidecar) == expected
 
 
-def test_only_a_frequency_the_notch_filter_cannot_use_is_warned_about() -> None:
-    assert usable_hz(50) == 50 and usable_hz(60.0) == 60 and usable_hz(True) is None and usable_hz("50") is None
-    assert unusable_warning({"PowerLineFrequency": 50}) is None
-    assert unusable_warning({}) is None
-    assert unusable_warning({"PowerLineFrequency": 400}) == (
-        "eeg.json gives a power-line frequency of 400, which the notch filter cannot use (50 or 60 Hz): choose the "
-        "recording's power-line frequency in the admin area")
+def test_any_number_is_taken_as_it_is_and_one_other_than_50_or_60_is_flagged() -> None:
+    assert usable_hz(50) == 50 and usable_hz(60.0) == 60 and usable_hz("50") == 50 and usable_hz(True) is None
+    assert usable_hz(55) is None, "taken, but not used without the study team's confirmation"
+    assert parse_hz("1e2") == 100 and parse_hz(".5") == 0.5 and parse_hz("49.95") == 49.95, "never rounded"
+    assert parse_hz(10**400) is None and parse_hz("inf") is None and parse_hz(1001) is None and parse_hz("٥٠") is None
+    assert power_line_warning({"PowerLineFrequency": 50}) is None
+    assert power_line_warning({"PowerLineFrequency": "60"}) is None
+    assert power_line_warning({}) is None
+    assert power_line_warning({"PowerLineFrequency": 400}) == (
+        "eeg.json gives a power-line frequency of 400, not 50 or 60 Hz: the study team confirms it in the admin area "
+        "before the recording is given out")
+    assert power_line_warning({"PowerLineFrequency": "n/a"}) == (
+        "eeg.json gives a power-line frequency of n/a, which is not a frequency: choose the recording's power-line "
+        "frequency in the admin area")
 
 
 def test_the_manifest_says_where_each_recording_stands() -> None:
@@ -136,7 +150,9 @@ def test_the_manifest_says_where_each_recording_stands() -> None:
 def test_a_browser_registration_cannot_claim_the_study_teams_choice() -> None:
     assert _power_line({"hz": 50, "source": "admin"}) == {"hz": 50, "source": "eeg_json", "value": None}
     assert _power_line({"hz": None, "value": "n/a"}) == {"hz": None, "source": "none", "value": "n/a"}
-    for bad in ({"hz": 55}, {"hz": True}, "50", {"hz": None, "value": 50}):
+    assert _power_line({"hz": 55, "value": "55", "confirmed": True}) == {
+        "hz": 55, "source": "eeg_json", "value": "55", "confirmed": False}, "only the study team confirms"
+    for bad in ({"hz": 0}, {"hz": True}, {"hz": "50"}, "50", {"hz": None, "value": 50}, {"hz": 5000}):
         with pytest.raises(ManifestProblem):
             _power_line(bad)
 
@@ -164,7 +180,7 @@ def test_what_was_given_out_before_is_kept(service: StudyService) -> None:
     status = _admin(service, "power_line_status_get")
     row = next(r for r in status["recordings"] if r["recording_id"] == "adults/sub-004.edf")
     assert row["state"] == "unchecked" and row["legacy"] and row["assigned"] == 1
-    assert status["counts"] == {"unchecked": 2, "missing": 1, "known": 1} and status["needed"] == 3
+    assert status["counts"] == {"unchecked": 2, "missing": 1, "unconfirmed": 0, "known": 1} and status["needed"] == 3
     assert service.store.assignments("A01")[0].recording_id == "adults/sub-004.edf"
     m = service.public_manifest(service.store.manifest("study", "adults/sub-004.edf"))
     assert m["power_line_hz"] is None
@@ -176,7 +192,7 @@ def test_the_study_team_chooses_it_for_some_recordings(service: StudyService) ->
     m = service.store.manifest("study", "youth/sub-002.edf")
     assert (m["power_line"]["hz"], m["power_line"]["source"], m["power_line"]["set_by"]) == (50, "admin", "ADMIN")
     assert _admin(service, "assign", annotator_ids=["A02"], recording_ids=["youth/sub-002.edf"])["added"] == 1
-    _refused(lambda: _admin(service, "power_line_set", items=[{"recording_id": "youth/sub-002.edf", "hz": 55}]),
+    _refused(lambda: _admin(service, "power_line_set", items=[{"recording_id": "youth/sub-002.edf", "hz": -50}]),
              "bad_request")
     _refused(lambda: _admin(service, "power_line_set", items=[{"recording_id": "nowhere.edf", "hz": 50}]),
              "unknown_recording")
@@ -196,7 +212,7 @@ def test_a_datasets_default_fills_its_recordings_and_those_registered_later(serv
     later = _manifest("adults/sub-005.edf", "adults", 5, MISSING)
     registered = service.power_line.on_register(later, ADMIN)
     assert registered["power_line"]["hz"] == 60 and registered["power_line"]["source"] == "dataset_default"
-    _refused(lambda: _admin(service, "power_line_set", dataset_id="adults", default_hz=70), "bad_request")
+    _refused(lambda: _admin(service, "power_line_set", dataset_id="adults", default_hz="mains"), "bad_request")
     cleared = _admin(service, "power_line_set", dataset_id="adults", default_hz=None)
     assert cleared["dataset_default"]["default_hz"] is None
 
@@ -292,3 +308,57 @@ def test_nothing_waits_for_the_frequency_while_the_study_fixes_the_notch_off(ser
     _admin(service, "settings_update", settings={"filters": {"locked": True, "notch_enabled": True}})
     assert service.power_line.required and _admin(service, "power_line_status_get")["needed"] == 4
     assert "youth/sub-002.edf" in {a.recording_id for a in service.store.assignments("A02")}, "given before: kept"
+
+
+# ------------------------------------------------------------------ a frequency other than 50 or 60 Hz
+UNCONFIRMED = {"hz": 55, "source": "eeg_json", "value": "55", "confirmed": False}
+
+
+def test_a_frequency_other_than_50_or_60_waits_for_the_study_team_to_confirm_it(service: StudyService) -> None:
+    service.store.add_manifest(_manifest("youth/sub-008.edf", "youth", 8, UNCONFIRMED))
+    m = service.store.manifest("study", "youth/sub-008.edf")
+    assert power_line_state(m) == "unconfirmed" and power_line_hz(m) is None
+    assert public_manifest(m)["power_line_hz"] is None, "the study's notch setting until it is confirmed"
+    _refused(lambda: _admin(service, "assign", annotator_ids=["A02"], recording_ids=["youth/sub-008.edf"]),
+             "power_line_unknown")
+    status = _admin(service, "power_line_status_get")
+    row = next(r for r in status["recordings"] if r["recording_id"] == "youth/sub-008.edf")
+    assert (row["state"], row["hz"], row["value"]) == ("unconfirmed", 55, "55") and status["counts"]["unconfirmed"] == 1
+    # A dataset's default never replaces what the eeg.json gives.
+    _admin(service, "power_line_set", dataset_id="youth", default_hz=50)
+    assert power_line_state(service.store.manifest("study", "youth/sub-008.edf")) == "unconfirmed"
+    # Confirmed as it is: the notch is then at 55 Hz.
+    out = _admin(service, "power_line_set", items=[{"recording_id": "youth/sub-008.edf", "hz": 55}])
+    assert out["changed"] == ["youth/sub-008.edf"]
+    m = service.store.manifest("study", "youth/sub-008.edf")
+    assert m["power_line"]["source"] == "eeg_json" and m["power_line"]["confirmed"] is True
+    assert m["power_line"]["confirmed_by"] == "ADMIN" and public_manifest(m)["power_line_hz"] == 55
+    assert _admin(service, "assign", annotator_ids=["A02"], recording_ids=["youth/sub-008.edf"])["added"] == 1
+    # Registered again with the same file: the confirmation stays; with another frequency, it is asked again.
+    again = service.power_line.on_register(_manifest("youth/sub-008.edf", "youth", 8, dict(UNCONFIRMED)), ADMIN, m)
+    assert power_line_hz(again) == 55 and again["power_line"]["confirmed_by"] == "ADMIN"
+    other = {**UNCONFIRMED, "hz": 57, "value": "57"}
+    assert power_line_state(service.power_line.on_register(_manifest("youth/sub-008.edf", "youth", 8, other), ADMIN,
+                                                           m)) == "unconfirmed"
+
+
+def test_the_study_team_may_choose_any_frequency(service: StudyService) -> None:
+    out = _admin(service, "power_line_set", items=[{"recording_id": "youth/sub-002.edf", "hz": "49.5"}])
+    m = service.store.manifest("study", "youth/sub-002.edf")
+    assert out["changed"] == ["youth/sub-002.edf"] and m["power_line"]["source"] == "admin"
+    assert power_line_hz(m) == 49.5, "taken as it is, never rounded"
+    _refused(lambda: _admin(service, "power_line_set", items=[{"recording_id": "youth/sub-002.edf", "hz": 0}]),
+             "bad_request")
+    _refused(lambda: _admin(service, "power_line_set", items=[{"recording_id": "youth/sub-002.edf", "hz": "n/a"}]),
+             "bad_request")
+
+
+def test_the_folder_chosen_again_flags_a_frequency_other_than_50_or_60(service: StudyService) -> None:
+    sidecar = {"path": "adults/sub-003_eeg.json", "sha256": SIDECAR_SHA}
+    out = _admin(service, "power_line_check", items=[
+        {"recording_id": "adults/sub-003.edf", "found": True, "value": "59.9", "sidecars": [sidecar]},
+        {"recording_id": "adults/sub-004.edf", "found": True, "value": "60", "sidecars": []}])
+    by_id = {r["recording_id"]: r for r in out["results"]}
+    assert (by_id["adults/sub-003.edf"]["result"], by_id["adults/sub-003.edf"]["hz"]) == ("to_confirm", 59.9)
+    assert (by_id["adults/sub-004.edf"]["result"], by_id["adults/sub-004.edf"]["hz"]) == ("found", 60)
+    assert power_line_state(service.store.manifest("study", "adults/sub-003.edf")) == "unconfirmed"
