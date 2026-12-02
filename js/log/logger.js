@@ -86,19 +86,25 @@ export class InteractionLogger {
       setInterval(() => this.flush(), backend.eventFlushMs || 4000),
       setInterval(() => this._checkIdle(), 1000),
     ];
+    import('./problems.js').then((m) => m.watch(this)).catch(() => {});
   }
 
+  /** The study writes log_closed, after the unsent events sent with it. */
   async end(reason) {
     if (!this.visitId) return;
-    this.event('log_closed', { reason });
     const id = this.visitId;
+    this._lost();
     await this.flush();
     this.enabled = false;
     this._timers.forEach(clearInterval);
     this._timers = [];
     this.visitId = null;
-    try { await this.backend.closeVisit(id, reason); } catch { /* the server closes it later */ }
+    const last = this.queue.splice(0);
+    try { await this.backend.closeVisit(id, reason, { events: last }); } catch { this._lost(last.length, 'not_sent', id); }
   }
+
+  // lost events: counted, or (no n) logged, by problems.js
+  _lost(n, why, id) { if (this.problems) this.problems.lost(this, n, why, id); }
 
   setContext(ctx) { this.context = ctx ? { ...ctx } : {}; }
 
@@ -135,8 +141,11 @@ export class InteractionLogger {
       try {
         await this.backend.sendEvents(this.visitId, batch, { keepalive: final });
         this.sent += batch.length;
+        this._lost();
       } catch {
-        if (!final) this.queue.unshift(...batch.slice(-(5000 - this.queue.length)));
+        if (final) return this._lost(batch.length, 'not_sent', this.visitId);
+        this.queue.unshift(...batch);
+        this._lost(this.queue.splice(0, this.queue.length - 5000).length, 'study_unreachable'); // the oldest go
         return;
       }
     }
@@ -261,9 +270,9 @@ export class InteractionLogger {
     window.addEventListener('blur', () => this.event('window_deactivated', { top_window: this.topWindow, title: document.title }));
     window.addEventListener('pagehide', () => {
       if (!this.visitId) return;
-      this.event('log_closed', { reason: 'page_closed' });
-      this.flush({ final: true });
-      try { this.backend.closeVisit(this.visitId, 'page_closed', { keepalive: true }); } catch { /* best effort */ }
+      const last = this.queue.splice(0, 100);
+      this._lost(this.queue.splice(0).length, 'not_sent', this.visitId);
+      try { this.backend.closeVisit(this.visitId, 'page_closed', { keepalive: true, events: last }); } catch { /* best effort */ }
     });
   }
 

@@ -256,12 +256,7 @@ export class App {
       });
       this.visitId = visit.visit_id;
       this.logContext = { programme, reference_set: programme ? this.me.programme.set_id : '' };
-      logger.begin({ backend: this.backend, visitId: visit.visit_id, logging: visit.logging || this.me.study.logging });
-      // A study server and Firebase write the visit's first event themselves (docs/api.md).
-      if (!this.backend.writesVisitStart) {
-        logger.event('visit_started', { mode: programme ? 'training' : 'standard', ...this.logContext,
-          backend: this.backend.kind, annotator_id: this.me.annotator_id });
-      }
+      logger.begin({ backend: this.backend, visitId: visit.visit_id, logging: visit.logging || this.me.study.logging }); // the study writes visit_started
     } catch {
       this.visitId = null; // annotating still works without the log
     }

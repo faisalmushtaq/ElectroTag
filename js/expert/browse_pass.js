@@ -292,8 +292,7 @@ export async function beginBrowseLog(app, recordingId) {
         window: { width: window.innerWidth, height: window.innerHeight } } });
     if (visit && visit.visit_id) {
       logger.begin({ backend: app.backend, visitId: visit.visit_id, logging: visit.logging || (app.me.study || {}).logging });
-      log.visitId = visit.visit_id;
-      if (!app.backend.writesVisitStart) logger.event('visit_started', { mode: 'browse', backend: app.backend.kind, annotator_id: app.me.annotator_id });
+      log.visitId = visit.visit_id; // the study writes its visit_started
     }
   } catch { /* looking goes on without a log: nothing of it reaches the person's visit */ }
   return log;
