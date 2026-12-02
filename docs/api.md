@@ -884,20 +884,23 @@ began in; a change later in the visit is a `context_changed` event, docs/interac
 or administrator, a visit in which they look for training recordings, kept apart from study work and
 left out of the analyses of the logs, and is `standard` for anyone else). When the study does
 not record interactions, `visit_id` is null and nothing is logged. The server
-writes the `visit_started` event itself (with `t` 0). When an administrator changes a person's training
+writes the `visit_started` event itself (with `t` 0 and no fields of its own). When an administrator changes a person's training
 programme (`programme_set`, `training_assessment_set`), the server writes a `context_changed` event (`source`
 `admin`) into each of that person's visits still open.
 
 `POST /visits/{visit_id}/events` `{"events": [{"t": 12.31, "wall": "…", "type": "mouse_press", ...}]}` →
 `{"received": 3, "skipped": 0}`. Events are appended in order; the server adds
 `seq`. An event needs a `type` (lower case letters, digits and `_`) and a `t`
-(seconds since the visit started); others are skipped. Fields named `password`
+(seconds since the visit started); others are skipped, and so are events of the
+types `visit_started` and `log_closed`, which only the server writes. Fields named `password`
 or `token` are dropped. At most 2000 events per batch. The browser sends a batch
 every few seconds and with `navigator.sendBeacon` when the page is hidden:
 sendBeacon cannot set headers, so for these two paths the server also accepts a
 `text/plain` body holding the JSON with `"token"` added (no `Authorization` and
-no `X-ElectroTag` needed). `POST /visits/{visit_id}/close` `{"reason": "…"}` →
-`{}` (writes `log_closed`; closing twice does nothing). A closed visit refuses
+no `X-ElectroTag` needed). `POST /visits/{visit_id}/close` `{"reason": "…", "events"?: [...]}` →
+`{}`: appends `events`, the last ones the page has not sent yet, checked as for a batch, then writes the
+one `log_closed` (its `t` the later of the last event's and the seconds since the visit opened); closing
+twice does nothing. Sending the last events with the close keeps them from arriving after it. A closed visit refuses
 events (409 `visit_closed`); another annotator's visit is 404 `unknown_visit`.
 
 ## Administration

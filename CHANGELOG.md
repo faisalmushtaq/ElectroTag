@@ -5,6 +5,18 @@ Each section below describes the changes in one version of ElectroTag;
 
 ## Unreleased
 
+The interaction logs' first and last lines are now written once each, by the study. `visit_started`
+marks only the moment the visit began (its copies of the header from the desktop application's time
+are gone), and `log_closed` is written once, as the last line, with the events the page had not yet
+sent arriving with the request that closes the visit instead of racing it; before, a visit that ended
+normally closed with two `log_closed` lines. Two events listed in the guide but never written are now
+recorded: `log_problem` says how many events never reached the study and why (too many waited while
+the study could not be reached, or the last could not be sent as the page closed; those of a visit that
+has ended are noted at the start of the next), and `error` records an unexpected fault on the page,
+with what and where, never an email address. The guide shows an example line and says plainly that
+every event has `seq`, `t` and `wall`. The logs' `schema_version` is now 1.3.0; older logs are read as
+before. On Firebase, deploy the functions and the application again.
+
 An interaction log's header now describes the visit as it began and nothing more, and what changes
 during a visit is in its events. `programme` is true, and the visit's mode `guided`, only while the
 person's training programme is unfinished: a trainee who has finished it signs in to visits of mode

@@ -137,7 +137,6 @@ export class FirebaseBackend {
     this.onUnauthorized = onUnauthorized;
     this.eventFlushMs = 10000; // interaction events are sent about every 10 s
     this.retryDelayMs = 1500; // before asking a read-only function a second time
-    this.writesVisitStart = true; // the visit_started event is written when the visit opens
     this.sdk = sdk;
     this.app = sdk.app.initializeApp(config, 'electrotag');
     this.auth = sdk.auth.getAuth(this.app);
@@ -352,7 +351,7 @@ export class FirebaseBackend {
   /** A callable function cannot use fetch(keepalive): the call on page hide is best effort. */
   sendEvents(visitId, events) { return this._call('et_visit_events', { visit_id: visitId, events }); }
 
-  closeVisit(visitId, reason) { return this._call('et_visit_close', { visit_id: visitId, reason }); }
+  closeVisit(visitId, reason, { events = [] } = {}) { return this._call('et_visit_close', { visit_id: visitId, reason, events }); }
 
   adminProgress() { return this._call('et_admin_progress', {}, { retry: true }); }
 

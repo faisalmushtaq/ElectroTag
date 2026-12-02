@@ -320,9 +320,11 @@ test('the audit log pages newest first; visits are listed', async () => {
   let visits = (await b.admin('visits', {})).visits;
   // the visit_started event the server writes itself, and the two sent
   assert.deepEqual([visits[0].visit_id, visits[0].annotator_id, visits[0].n_events, visits[0].closed_at], [v.visit_id, 'ADMIN', 3, null]);
-  await b.closeVisit(v.visit_id, 'test');
+  // the last events go with the close; the sandbox writes the one log_closed, as the study does
+  await b.closeVisit(v.visit_id, 'test', { events: [{ t: 3, type: 'key' }, { t: 3, type: 'log_closed' }] });
   visits = (await b.admin('visits', { annotator_id: 'ADMIN' })).visits;
   assert.ok(visits[0].closed_at);
+  assert.equal(visits[0].n_events, 5);
   assert.deepEqual((await b.admin('visits', { annotator_id: 'A01' })).visits, []);
 });
 
