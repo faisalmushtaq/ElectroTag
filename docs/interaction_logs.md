@@ -271,7 +271,12 @@ History.
 **The artifact reference guide.** `guide_opened` (`where`: `panel`,
 the annotation view's Guide tab, `tab`, a new tab, or `page`; and `label`, the
 type it opened at, or null); `guide_search` (`n_chars`, the length of what was
-typed, never the words, and `n_matches`); `guide_printed`.
+typed, never the words, and `n_matches`); and `guide_printed`, with no fields of its own,
+which records a press of the Print button on the guide's own page (in a new tab or at `#guide`;
+the Guide tab of the annotation view has no Print button). The page draws every type's example
+and then opens the browser's print dialog, so the event shows that printing was asked for: a
+dialog cancelled or saved as a PDF logs the same, and printing from the browser's own menu or
+keyboard shortcut is not logged.
 
 **Revisions.** An annotator may open a recording they finished and
 submit it again as a new version (docs/using.md, "History and revisions").
