@@ -283,9 +283,14 @@ follows its `recording_opened`; `revision_submitted` (`session_id`, `version`,
 version revised, and `elapsed_s`, the time spent revising) follows its
 `recording_finished`; and `revision_left` (`session_id`, `revises`, `changed`,
 `elapsed_s`) records Leave without changes. `revision_answer_lost` (`session_id`,
-`revises`) records a second Submit the revision refused as already revised after the first one's
-answer never arrived: the first had most likely been saved. The time spent revising is measured
-by the session clock as for any recording.
+`revises`) records a revision that was most likely saved although the page never heard so. It
+is logged when Submit the revision got no answer from the study (the connection dropped, or the
+study failed once), the annotator pressed it again, and the study refused that second press
+because it already held a newer version than the one opened. That newer version is almost
+certainly the first submission, so the page tells the annotator their revision was probably
+saved, points them to their history to check, and closes the recording; no
+`revision_submitted` is logged for it. The time spent revising is measured by the session clock
+as for any recording.
 
 **Problem reports and feedback.** An annotator may report a problem
 with a recording (docs/using.md, "When a recording cannot be annotated"):
