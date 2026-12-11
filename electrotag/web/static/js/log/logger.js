@@ -11,6 +11,12 @@ const BUTTONS = ['left', 'middle', 'right', 'back', 'forward'];
 const VIA_WINDOW_MS = 3000;
 const round3 = (v) => Math.round(v * 1000) / 1000;
 
+/** Pointer records a second: the study's `logging.pointer_hz` (0: none), or 5 without a usable value. */
+export function pointerRate(lg) {
+  const n = lg && lg.pointer_hz !== null && lg.pointer_hz !== '' ? Number(lg.pointer_hz) : NaN;
+  return n >= 0 && n < Infinity ? n : 5;
+}
+
 function modifiers(e) {
   const out = [];
   if (e.shiftKey) out.push('Shift');
@@ -76,7 +82,7 @@ export class InteractionLogger {
     this.backend = backend;
     this.visitId = visitId;
     this.enabled = Boolean(logging && logging.interactions !== false && visitId);
-    this.pointerHz = Number(logging && logging.pointer_hz) || 5;
+    this.pointerHz = pointerRate(logging);
     this.idleAfterS = Number(logging && logging.idle_after_s) || 30;
     this.t0 = performance.now();
     this._lastInput = performance.now();
@@ -228,7 +234,7 @@ export class InteractionLogger {
     }, opts);
     document.addEventListener('pointermove', (e) => {
       this._input();
-      if (!this.enabled || !this.eegAt) return;
+      if (!this.enabled || !this.eegAt || !(this.pointerHz > 0)) return;
       const where = this.eegAt(e.clientX, e.clientY);
       const now = performance.now();
       const p = this._pointer;

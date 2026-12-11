@@ -5,6 +5,13 @@ Each section below describes the changes in one version of ElectroTag;
 
 ## Unreleased
 
+Show all in a task on a part of a recording is now an overview that does not count as viewed, as it
+already was for a whole recording: the part on the screen no longer counts towards what has been
+viewed, the check before Save and Finish or Next part not yet viewed, and the EEG says it is an
+overview of your part. A study whose `logging.pointer_hz` is 0 now records no pointer positions, as
+the settings and the guide say; before, the page took 0 as the default and recorded the pointer five
+times a second.
+
 The interaction logs' first and last lines are now written once each, by the study. `visit_started`
 marks only the moment the visit began (its copies of the header from the desktop application's time
 are gone), and `log_closed` is written once, as the last line, with the events the page had not yet
