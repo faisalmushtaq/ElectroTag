@@ -146,6 +146,20 @@ export const tests = [
       const outside = { annotation_id: 'f'.repeat(32), label: 'EMG-artifact', onset_sample: 100, duration_samples: 50, channels: [] };
       const r = await api(t, token, 'PUT', `/drafts/${encodeURIComponent(item.recording_id)}?mode=standard&context=`, { annotations: [outside], elapsed_s: 1 }).catch((e) => e);
       assert.match(String(r && r.message), /422.*outside_window/);
+      // Show all puts the part on the screen with its context, as an overview that does not count as viewed.
+      const seenBefore = await ann.evaluate(() => globalThis.ElectroTag.ws._viewedFraction());
+      const beforeAll = await view();
+      await ann.evaluate(() => globalThis.ElectroTag.ws.viewer.over.focus());
+      await ann.keyboard.press('Shift+End');
+      v = await view();
+      assert.ok(Math.abs(v.startS - 19) < 1e-6 && Math.abs(v.durationS - 22) < 1e-6, `Show all shows the part: ${JSON.stringify(v)}`);
+      assert.ok(await ann.evaluate(() => globalThis.ElectroTag.ws._overviewView), 'Show all of a part is an overview');
+      await ann.waitForTimeout(2500);
+      assert.equal(await ann.evaluate(() => globalThis.ElectroTag.ws._viewedFraction()), seenBefore, 'an overview of the part does not count as viewed');
+      assert.match(await ann.textContent('.ws-message'), /Your part of the recording is on the screen, as an overview/);
+      await ann.keyboard.press('Shift+End');
+      v = await view();
+      assert.ok(Math.abs(v.startS - beforeAll.startS) < 1e-6 && Math.abs(v.durationS - beforeAll.durationS) < 1e-6, 'Shift+End goes back');
       // Saved, with the coverage of the part only.
       await ann.evaluate(() => globalThis.ElectroTag.ws.viewer.setView({ startS: 19, durationS: 22 }, 'code'));
       await ann.waitForTimeout(2500); // a view counts as seen after it has stayed a moment
