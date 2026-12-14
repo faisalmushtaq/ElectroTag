@@ -5,6 +5,10 @@ Each section below describes the changes in one version of ElectroTag;
 
 ## Unreleased
 
+The header of an interaction log no longer carries `assessment_kind`, `dataset_root` and
+`output_root`, which the browser version always left empty; the log's `schema_version` is now 1.4.0.
+`electrotag activity` and the downloads read logs of every earlier version as before.
+
 Show all in a task on a part of a recording is now an overview that does not count as viewed, as it
 already was for a whole recording: the part on the screen no longer counts towards what has been
 viewed, the check before Save and Finish or Next part not yet viewed, and the EEG says it is an
