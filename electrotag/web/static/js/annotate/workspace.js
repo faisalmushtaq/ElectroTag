@@ -3036,10 +3036,12 @@ export class Workspace {
 
   /** After the view moved: an isolated channel stays on screen, and Show all ends when the view changes. */
   _viewToolsOnView(cause) {
-    this._overviewView = cause === 'show_all' && this.viewer.view.durationS >= this.viewer.durationTotal - 1e-6;
+    // Show all puts the whole recording on the screen, or a task's part of it with its context (viewer.spanS).
+    this._overviewView = cause === 'show_all' && this.viewer.view.durationS >= this.viewer.spanS - 1e-6;
     if (!this._overviewView && cause !== 'show_all') this._beforeAll = null;
     // Show all says so over the EEG for as long as it lasts (the message below fades after a while).
-    this.viewer.setCaption(this._overviewView ? `The whole recording, as an overview · ${touchFirst() ? 'Show all' : 'Shift+End'} goes back` : null);
+    const what = this.bounds ? 'Your part of the recording' : 'The whole recording';
+    this.viewer.setCaption(this._overviewView ? `${what}, as an overview · ${touchFirst() ? 'Show all' : 'Shift+End'} goes back` : null);
     const v = this.viewer;
     if (!v.overlay || v.isolated === null) return;
     const first = v.view.firstChannel;
@@ -3121,7 +3123,7 @@ export class Workspace {
     v.setView({ startS: 0, durationS: total }, 'show_all');
     this._beforeAll = before;
     logger.event('show_all', { on: true, duration_s: Math.round(total * 1000) / 1000, via });
-    this.say('The whole recording is on the screen, as an overview: it does not count as viewed. Shift+End or Show all goes back.');
+    this.say(`${this.bounds ? 'Your part of the recording' : 'The whole recording'} is on the screen, as an overview: it does not count as viewed. Shift+End or Show all goes back.`);
   }
 
   /** V, O, I, G, S and Shift+S, Shift+End, and the arrow keys up and down while one channel is shown alone. True when the key was taken. */

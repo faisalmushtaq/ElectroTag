@@ -43,7 +43,8 @@ Logging is on by default. The study configuration controls it:
 `interactions` switches the logs on or off for the study. `pointer_hz` is how
 many times a second the position of the mouse pointer over the EEG is recorded
 while it moves (0 records no pointer positions; clicks and keys are always
-recorded). `idle_after_s` is how many seconds without any input count as idle
+recorded). Before 11 December 2026 the page read 0 as the default and recorded the pointer five
+times a second even so. `idle_after_s` is how many seconds without any input count as idle
 (see *Active time* below).
 
 When logging is on, annotators are told after they sign in: "This study
@@ -441,9 +442,11 @@ it). `go_to_time` records each use of Go to time: `valid`
 (false when what was typed could not be read as a time), and for a jump `t_s`, the time the view
 went to, in seconds, `clamped`, true when the time typed lay outside the recording and the start or
 end was used instead, and `via` (`key` for G, `button` for the touch button). `show_all` records
-Show all (`on`: true when the whole recording came on the screen, with its `duration_s`, false when
-the view went back; and `via`); a view of the whole recording opened this way does not count as
-viewed.
+Show all (`on`: true when the whole recording came on the screen, with `duration_s`, the seconds
+shown, false when the view went back to where it was; and `via`). In a task on a part of a
+recording, Show all shows that part with a second either side, and `duration_s` is the length of
+that stretch. A view opened this way, of the whole recording or of the task's part, does not count as
+viewed (before 11 December 2026 Show all of a part counted as viewed).
 
 **The channel map.** In the channel chooser, `channel_chooser_view` (`view`:
 `list` or `map`) records a switch between the list and the map, and `channel_map` each change made

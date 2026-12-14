@@ -810,6 +810,8 @@ what you typed, it says so under the field, and Esc closes the field. Show all, 
 with Shift+End, puts the whole recording on the screen to find your way around it; press it again to
 go back to the view you had. A view of the whole recording is an overview, so it does not count
 towards the parts you have viewed, and a line at the top of the EEG says so for as long as it lasts.
+In a task on a part of a recording, Show all puts your part on the screen, with a second either side,
+as the same kind of overview.
 On a long recording with many channels, reading the whole of it can take a while (about half a
 minute for an hour of 256 channels): the EEG is drawn from the start as it is read, and a note over
 it says how much has been read so far, for example "Reading the EEG… 35%". Going back to your view
