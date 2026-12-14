@@ -5,6 +5,11 @@ Each section below describes the changes in one version of ElectroTag;
 
 ## Unreleased
 
+Each `view` event in the interaction logs now says what moved the view (`cause`: a key, the wheel,
+two fingers, the overview bar, Go to time, Show all, Next part not yet viewed, a mark chosen, and so
+on), which before could only be guessed from the events around it; the log's `schema_version` is now
+1.5.0.
+
 The header of an interaction log no longer carries `assessment_kind`, `dataset_root` and
 `output_root`, which the browser version always left empty; the log's `schema_version` is now 1.4.0.
 `electrotag activity` and the downloads read logs of every earlier version as before.
