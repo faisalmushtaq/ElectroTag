@@ -7,9 +7,11 @@ differ, where they do. The [interaction logs guide](interaction_logs.md) tells t
 continuous text, with a link to the entry here for each event it names; this page is the place to
 look an event up.
 
-Find an event by its name in the index below, or with the browser's search on this page. The
-entries are grouped in the order the guide follows, and the list of contents under this
-introduction gives every group with its events.
+To find an event, look up its name in the alphabetical index below and follow the link, or use
+Find on this page (Ctrl+F, or ⌘F on a Mac) and type its name. The search box at the top of a
+GitHub page searches the whole repository and lists files, so it leads here only as one result
+among many. The entries are grouped in the order the guide follows, and the list of contents under
+this introduction gives every group with its events.
 
 <!-- contents: made by scripts/docs_contents.py from the headings; run it after changing them -->
 **Contents**
