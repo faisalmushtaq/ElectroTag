@@ -209,6 +209,7 @@ export class Workspace {
     this.viewer.onView = (v, cause) => {
       this._viewToolsOnView(cause);
       this._refreshScaleTools();
+      this._viewCause = cause || 'code'; // the last cause before the view settles is the one logged
       this._syncViewState(); this._logView();
       this._placeConfidenceBar();
       if (this.timed && !this._overviewView) this._noteViewDwell();
@@ -1623,6 +1624,7 @@ export class Workspace {
     logger.event('view', {
       t_start: Math.round(v.startS * 1000) / 1000, duration: v.durationS, ch_start: v.firstChannel, n_channels: v.nChannels,
       first_channel: ch[v.firstChannel]?.name, last_channel: ch[last]?.name, scale_factor: Math.round(v.scaleFactor * 1e4) / 1e4, butterfly: Boolean(this.viewer.overlay),
+      cause: this._viewCause || 'code',
       ...(some ? { channels_shown: some.length, montage_rows: ch.slice(v.firstChannel, last + 1).map((c) => montage.indexOf(c.name)) } : {}),
     });
   }, 250);
@@ -2982,6 +2984,7 @@ export class Workspace {
     local.set(this._toolKey('overlay'), on);
     if (this.gesture && this.gesture.kind === 'draw') { this.gesture = null; this.viewer.setDragPreview(null); }
     logger.event('state', { overlay: on, via });
+    this._viewCause = 'overlay_switched';
     this._logView();
     this._refreshState();
     this._showReadout();
