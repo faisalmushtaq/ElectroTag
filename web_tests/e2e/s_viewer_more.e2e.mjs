@@ -139,6 +139,9 @@ export const tests = [
       assert.deepEqual(states.slice(0, 5), ['overlay true key', `alone ${await ws(page, (w) => w.s.channels[2].name)}`, `alone ${await ws(page, (w) => w.s.channels[3].name)}`,
         `alone ${await ws(page, (w) => w.s.channels[2].name)}`, `alone ${await ws(page, (w) => w.s.channels[1].name)}`]);
       assert.ok(events.some((e) => e.type === 'view' && e.butterfly === true), 'the view events say the overlay was on');
+      await page.waitForTimeout(400);
+      assert.ok((await logged(page)).some((e) => e.type === 'view' && e.cause === 'overlay_switched' && e.butterfly === false),
+        'switching the overlay off gives a view caused by it');
     },
   },
   {
@@ -224,6 +227,12 @@ export const tests = [
       const all = JSON.stringify(events);
       for (const typed of ['half past', '0:75', '0:12.5', '1:00:00']) assert.ok(!all.includes(typed), `"${typed}" is not in the log`);
       assert.deepEqual(events.filter((e) => e.type === 'show_all').map((e) => e.on), [true, false]);
+      // each view says what moved it (schema 1.5.0)
+      await page.waitForTimeout(400);
+      const causes = (await logged(page)).filter((e) => e.type === 'view').map((e) => e.cause);
+      assert.ok(causes.every((c) => typeof c === 'string' && c), `every view has a cause: ${causes}`);
+      // (the jumps above follow each other within a quarter of a second, so their views settle into the last)
+      for (const c of ['show_all', 'show_all_back']) assert.ok(causes.includes(c), `a view caused by ${c}: ${causes}`);
       await page.keyboard.press('g');
       await t.screenshot(page, 'viewer_goto');
     },

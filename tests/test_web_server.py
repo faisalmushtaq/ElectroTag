@@ -520,7 +520,7 @@ def test_interaction_logs_are_desktop_logs(client: TestClient, study: Path) -> N
     logs = find_logs([study / "Annotated_Events"])
     assert len(logs) == 1 and logs[0].parent.name == "annotator-A01" and logs[0].name.endswith("_standard.jsonl")
     log = read_visit_log(logs[0])
-    assert log.header["visit_id"] == vid and log.closed and log.header["schema_version"] == "1.4.0"
+    assert log.header["visit_id"] == vid and log.closed and log.header["schema_version"] == "1.5.0"
     assert "client" not in log.header and "client" not in log.events[0]
     # fields the browser version always left empty are no longer written (schema 1.4.0)
     assert not {"assessment_kind", "dataset_root", "output_root"} & set(log.header)

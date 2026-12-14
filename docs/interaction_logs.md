@@ -122,7 +122,7 @@ line. Lines are written as they happen, so a log survives a crash up to its last
 event; the last line may then be cut short, which the analysis reports and skips.
 
 The **first line** is the header: `type` (`"header"`), `schema`
-(`"electrotag.interaction_log"`), `schema_version` (`"1.4.0"`), `started_at`
+(`"electrotag.interaction_log"`), `schema_version` (`"1.5.0"`), `started_at`
 (local time with its UTC offset), `visit_id`, `annotator_id`, `mode`
 (`guided` for a visit of the training programme, `standard` for any other, or
 `browse` for an expert looking for training recordings), `context_id` and
@@ -144,9 +144,10 @@ given), and a change to the training programme during the visit is a
 in to visits of mode `standard` with `programme` false, though they stay
 enrolled in its set.
 
-Logs of `schema_version` `"1.3.0"` differ in one way: their header also carries
-`assessment_kind`, `dataset_root` and `output_root`, which are always empty.
-Logs of `schema_version` `"1.2.0"` differ in that way too, and in three more:
+Logs of `schema_version` `"1.4.0"` differ in one way: their `view` events have no
+`cause`. Logs of `schema_version` `"1.3.0"` differ in that way too, and their header
+also carries `assessment_kind`, `dataset_root` and `output_root`, which are always empty.
+Logs of `schema_version` `"1.2.0"` differ in those ways too, and in three more:
 their `visit_started` also carries `mode`, `choose_recording` (always true), `reference_set` and
 `assessment_kind` (always empty), copies of the header from the desktop
 application's time; a visit that ended normally can close with two `log_closed`
@@ -384,15 +385,24 @@ counted). `shortcut` (`key` and the `action` it triggered, for example
 sample).
 
 **What is on screen.** `view`, logged once scrolling, zooming or scaling has
-settled for a quarter of a second, whether by keys, wheel, overview bar, the
-buttons under the EEG on a touch screen, or two fingers on it: `t_start` and `duration` (the time shown, in
+settled for a quarter of a second: `t_start` and `duration` (the time shown, in
 seconds), `ch_start` and `n_channels` (the channels shown), `first_channel` and
 `last_channel`, `scale_factor` (the amplitude scale, 1 at the start) and
 `butterfly`, which is true while the overlay draws the channels on screen on one
 shared axis. While only some channels are shown (Show some channels), `ch_start` and `n_channels`
 count the channels shown, and the event adds `channels_shown`, how many there are, and
 `montage_rows`, the places in the montage (from 0) of the channels on the screen, which the
-proportion of channels seen in the summary tables uses. `status_message` (`text` shown in the status line).
+proportion of channels seen in the summary tables uses. `cause` says what moved the view: `key`,
+`wheel`, `touch` (two fingers on the EEG), `button` (the buttons under the EEG on a touch screen),
+`toolbar` (the time scale and amplitude buttons), `overview` (the overview bar), `drag` (the channels
+scrolled while drawing a mark near the edge), `selection` (a mark selected while off the screen,
+brought into view), `jump` (Go to, or a double click in the list, taking the view to a mark or an item), `go_to_time`, `show_all` and
+`show_all_back`, `unviewed` (Next part not yet viewed, or Go to the first part of the check before
+Save and Finish), `topomap` (an electrode clicked on the topographic map), `overlay_switched`,
+`channels_shown` (Show some channels), `overlay` (a place chosen in everyone's
+marks), `coach` (a step of guided training), `bounds` (kept within a task's part of the recording),
+`restore` (the view a draft was left at) or `code` (anything else). When several changes settle into
+one `view`, it gives the cause of the last. `status_message` (`text` shown in the status line).
 `window_activated` and `window_deactivated` (`top_window`, `title`; when the
 page gains or loses the focus).
 `app_state` (`state`: `active`, `inactive`, `hidden` or `suspended`).
