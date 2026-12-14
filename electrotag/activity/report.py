@@ -353,8 +353,9 @@ def report_html(tables: ActivityTables, *, files: dict[str, str] | None = None) 
     if expert:
         parts.append('<section class="card" data-section="expert-work"><h2>Expert work</h2><p class="sub">For each '
                      "person who did expert work: the corrections of others' saved work the study kept and the marks "
-                     "they added, removed or changed; the conflicts they decided in adjudications, with the mean "
-                     "seconds spent on a conflict before deciding it; and the sessions they watched as replays. "
+                     "they added, removed or changed; the decisions they saved in adjudications (a decision changed "
+                     "later counts again), with the mean seconds spent on a conflict before deciding it; and the "
+                     "sessions they watched as replays. "
                      "This work is not anyone's annotation, so it is left out of the curves above.</p>"
                      f"{expert}</section>")
     skips = _skips_table(tables)

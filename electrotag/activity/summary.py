@@ -198,8 +198,8 @@ RECORDING_COLUMNS: list[tuple[str, str]] = [
     ("corrections_submitted", "Correction: corrections of someone's saved work that the study kept (a press that "
                               "found the correction kept already does not count again)."),
     ("correction_changes", "Correction: marks added, removed or changed in those corrections."),
-    ("adjudication_decisions", "Adjudication: conflicts decided (a decision the study had already does not count "
-                               "again)."),
+    ("adjudication_decisions", "Adjudication: decisions saved (one the study had already does not count again; a "
+                               "decision changed later counts again)."),
     ("adjudication_mean_s", "Adjudication: mean seconds spent on a conflict before deciding it."),
     ("replays_watched", "Replay: sessions played back (the replay opened)."),
     ("replay_watched_s", "Replay: seconds of the replay watched."),
