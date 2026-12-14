@@ -5,6 +5,10 @@ Each section below describes the changes in one version of ElectroTag;
 
 ## Unreleased
 
+The header of an interaction log no longer carries `assessment_kind`, `dataset_root` and
+`output_root`, which the browser version always left empty; the log's `schema_version` is now 1.4.0.
+`electrotag activity` and the downloads read logs of every earlier version as before.
+
 The interaction logs' first and last lines are now written once each, by the study. `visit_started`
 marks only the moment the visit began (its copies of the header from the desktop application's time
 are gone), and `log_closed` is written once, as the last line, with the events the page had not yet

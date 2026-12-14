@@ -121,19 +121,17 @@ line. Lines are written as they happen, so a log survives a crash up to its last
 event; the last line may then be cut short, which the analysis reports and skips.
 
 The **first line** is the header: `type` (`"header"`), `schema`
-(`"electrotag.interaction_log"`), `schema_version` (`"1.3.0"`), `started_at`
+(`"electrotag.interaction_log"`), `schema_version` (`"1.4.0"`), `started_at`
 (local time with its UTC offset), `visit_id`, `annotator_id`, `mode`
 (`guided` for a visit of the training programme, `standard` for any other, or
 `browse` for an expert looking for training recordings), `context_id` and
 `reference_set` (the training programme's reference set, or empty), `programme`
-(true while the person's training programme is unfinished), `assessment_kind`
-(empty), `study_id`, `versions` (ElectroTag, Python, the study's
-back end and the browser's user agent), `os`, `screens` (the screen's width,
+(true while the person's training programme is unfinished), `study_id`,
+`versions` (ElectroTag, Python, the study's back end and the browser's user agent), `os`, `screens` (the screen's width,
 height and device pixel ratio), `settings_sha256` (a checksum of the study
 settings in force), `filters` (the default viewing filters), `logging` (the
 pointer rate and idle threshold) and `browser` (what the page reported about
-itself: the back end, user agent, screen and window size). `dataset_root` and
-`output_root` are empty.
+itself: the back end, user agent, screen and window size).
 
 The header describes the visit as it began, when the person signed in, and is
 never written again. What a visit does after that is in its events: each
@@ -145,8 +143,10 @@ given), and a change to the training programme during the visit is a
 in to visits of mode `standard` with `programme` false, though they stay
 enrolled in its set.
 
-Logs of `schema_version` `"1.2.0"` differ in three ways: their `visit_started`
-also carries `mode`, `choose_recording` (always true), `reference_set` and
+Logs of `schema_version` `"1.3.0"` differ in one way: their header also carries
+`assessment_kind`, `dataset_root` and `output_root`, which are always empty.
+Logs of `schema_version` `"1.2.0"` differ in that way too, and in three more:
+their `visit_started` also carries `mode`, `choose_recording` (always true), `reference_set` and
 `assessment_kind` (always empty), copies of the header from the desktop
 application's time; a visit that ended normally can close with two `log_closed`
 lines, the page's and the study's; and `error` and `log_problem` never appear.
