@@ -186,3 +186,49 @@ def test_the_applications_links_into_the_guides_reach_their_headings():
             if anchor:
                 assert anchor in _anchors(page, cache), f"{p.relative_to(REPO)}: docs/{path}#{anchor} names no heading"
     assert seen >= 4
+
+
+#: The events the page logs through a name it works out (js/log/annotation_events.js) or writes itself
+#: (log/logger.js), and the lines the study writes (electrotag/web/visits.py).
+_EVENT_CALL = re.compile(r"""(?:logger|this|installed)\.event\(\s*['"]([a-z][a-z0-9_]*)['"]"""
+                         r"""|markVisit\(\s*['"]([a-z][a-z0-9_]*)['"]"""
+                         r"""|_pauseLog\(opened = ['"]([a-z][a-z0-9_]*)['"]""")
+_EVENT_NAME = re.compile(r"""['"]((?:annotations?|note|confidence)_[a-z_]+|undo|redo)['"]""")
+
+
+def logged_event_names() -> set[str]:
+    """Every kind of event the application writes into an interaction log."""
+    static = REPO / "electrotag" / "web" / "static" / "js"
+    names: set[str] = set()
+    for p in static.rglob("*.js"):
+        if p.name.startswith("demo"):
+            continue
+        for m in _EVENT_CALL.finditer(p.read_text(encoding="utf-8")):
+            names.add(next(g for g in m.groups() if g))
+    made = (static / "log" / "annotation_events.js").read_text(encoding="utf-8")
+    names |= set(_EVENT_NAME.findall(made)) - {"annotation_id"}
+    names |= {"shortcut", "status_message", "visit_started", "log_closed", "context_changed"}
+    return names
+
+
+def test_every_logged_event_has_an_entry_in_the_events_reference() -> None:
+    """docs/interaction_log_events.md has a ``### `name` `` entry, and a line of its index, for every kind of event the
+    application logs, and nothing else; the guide's links to it reach entries (checked with every link above)."""
+    ref = (REPO / "docs" / "interaction_log_events.md").read_text(encoding="utf-8")
+    entries = set(re.findall(r"^### `([a-z_]+)`$", ref, re.M))
+    index = set(re.findall(r"^\| \[`([a-z_]+)`\]\(#\1\) \|", ref, re.M))
+    logged = logged_event_names()
+    assert {"annotation_created", "annotations_reset", "note_set", "confidence_set", "undo", "browsing_started",
+            "admin_area_opened", "recording_opened", "view"} <= logged
+    assert sorted(logged - entries) == [], "events logged without an entry"
+    assert sorted(entries - logged) == [], "entries for events nothing logs"
+    assert index == entries
+
+
+def test_the_logs_guide_links_every_event_it_names_to_its_entry() -> None:
+    """The long guide names every event, each with a link to its entry (an event's
+    name can also be a field's value, such as `via` `coverage_check`, so a name without a link is not counted)."""
+    guide = (REPO / "docs" / "interaction_logs.md").read_text(encoding="utf-8")
+    logged = logged_event_names()
+    linked = set(re.findall(r"\[`([a-z_]+)`\]\(interaction_log_events\.md#\1\)", guide))
+    assert linked == logged

@@ -5,6 +5,18 @@ Each section below describes the changes in one version of ElectroTag;
 
 ## Unreleased
 
+The interaction logs guide is rewritten as one continuous account of what the logs record, and every
+kind of event now has an entry of its own in a new reference, docs/interaction_log_events.md, which
+lists all its fields, links to the events that usually come near it and keeps the notes on older logs.
+The guide links each event it names to its entry, and a test checks that every event the application
+logs has one. The rewrite corrects several statements that did not match what the application logs:
+dialogs record `dialog`, `title`, `buttons`, `text`, `button` and `result`; `guided_step_completed` has
+no attempts; `stage_completed` is kept in the trainee's progress file rather than logged; the admin
+area pauses the log, so events of an administrator's review are not in any log; and the events of
+recordings kept on the device, links, the probability map, the admin area and looking for training
+recordings are now described. In the activity tables, `adjudication_decisions` is described as the
+decisions saved, which is what it counts (a decision changed later counts again).
+
 Each `view` event in the interaction logs now says what moved the view (`cause`: a key, the wheel,
 two fingers, the overview bar, Go to time, Show all, Next part not yet viewed, a mark chosen, and so
 on), which before could only be guessed from the events around it; the log's `schema_version` is now

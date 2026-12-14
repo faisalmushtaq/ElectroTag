@@ -302,6 +302,7 @@ curves, to show for example whether annotators got faster. See
 | [Study settings](docs/study_settings.md) | What every setting and choice of a study means: channels, filters, allocation, reference sets, competency criteria, the training programme |
 | [Reliability analysis guide](docs/reliability_guide.md) | Agreement measures and their interpretation |
 | [Interaction logs](docs/interaction_logs.md) | What is recorded about annotators' work, and the activity tables and learning curves |
+| [Interaction log events](docs/interaction_log_events.md) | Every kind of event in the interaction logs, with all its fields, to look up |
 | [File formats](docs/file_formats.md) | Every output and configuration file |
 | [Architecture](docs/architecture.md) and [API](docs/api.md) | How the application works, and the contract between browser and server |
 | [Developer guide](docs/developer_guide.md) | The Python core, the save transaction, extension points |
