@@ -201,7 +201,11 @@ records the checksums of the recording's files, whatever `hash_source_files`
 says, because the fingerprint is how an annotator's copy is recognised.
 `preload_memory_limit_mb` (2048 MB by default) concerns registration with
 MNE-Python: a display copy larger than this is kept in a temporary
-memory-mapped file rather than in memory.
+memory-mapped file rather than in memory. `online_repository` (false by
+default; true or false only) lets annotators' browsers fetch each recording
+from the study's online repository, where the study team has linked it in the
+admin area ([the admin area](admin_area.md), "The online repository"); while
+it is false, the links are kept and given to no one.
 
 ## The viewing filters
 

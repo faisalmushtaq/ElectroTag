@@ -1,5 +1,5 @@
-// Links to recordings kept with a cloud service (Dropbox, OneDrive, or any web address that lets
-// web pages read it): turning a share link into the address its file is downloaded from, and the
+// Links to recordings kept with a cloud service (Dropbox, OneDrive, Nextcloud, or any web address
+// that lets web pages read it): turning a share link into the address its file is downloaded from, and the
 // names of the downloaded files. Plain ES module without DOM access, so that Node can test it.
 //
 // The page fetches the file straight from the service; nothing passes through the study. A share
@@ -10,6 +10,12 @@ const DROPBOX_HOSTS = new Set(['www.dropbox.com', 'dropbox.com', 'dl.dropbox.com
 const ONEDRIVE_HOSTS = new Set(['1drv.ms', 'onedrive.live.com']);
 const GOOGLE_HOSTS = new Set(['drive.google.com', 'docs.google.com', 'drive.usercontent.google.com']);
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
+// Nextcloud (and ownCloud) live at any address, so their links are known by their paths: a public share,
+// https://host[/sub]/[index.php/]s/<token>[/download], and Nextcloud's WebDAV for public shares (Nextcloud 29
+// and later), https://host[/sub]/public.php/dav/files/<token>[/path], which the study makes for each file of a
+// folder shared from its online repository (electrotag/web/repository.py tells them apart the same way).
+const NEXTCLOUD_SHARE = /^(.*?)(?:\/index\.php)?\/s\/([A-Za-z0-9]{6,64})(?:\/download)?\/?$/;
+const NEXTCLOUD_DAV = /^(.*?)\/public\.php\/dav\/files\/([A-Za-z0-9]{6,64})(\/.*)?$/;
 
 /** A link that cannot be used, with a plain-words message and a kind for the program. */
 export class LinkProblem extends Error {
@@ -43,7 +49,7 @@ export function safeFileName(name) {
 /**
  * A link typed or pasted by the annotator, as the address to fetch.
  * @param {string} text
- * @returns {{service: 'dropbox'|'onedrive'|'sharepoint'|'google'|'web', url: string|null,
+ * @returns {{service: 'dropbox'|'onedrive'|'sharepoint'|'google'|'nextcloud'|'web', url: string|null,
  *            downloadUrl: string, name: string, readable: boolean}}
  *   url: the address the page fetches (null when the service never lets a web page read it);
  *   downloadUrl: the address that makes the browser download the file in a new tab (the fallback);
@@ -73,6 +79,10 @@ export function directLink(text) {
   if (ONEDRIVE_HOSTS.has(host)) return onedrive(u);
   if (host.endsWith('.sharepoint.com')) return sharepoint(u);
   if (GOOGLE_HOSTS.has(host)) return google(u);
+  const dav = u.pathname.match(NEXTCLOUD_DAV);
+  if (dav) return nextcloudFile(u, dav);
+  const share = u.pathname.match(NEXTCLOUD_SHARE);
+  if (share) return nextcloudShare(u, share);
   return { service: 'web', url: u.href, downloadUrl: u.href, name: safeFileName(lastSegment(u.pathname)), readable: true };
 }
 
@@ -112,6 +122,25 @@ function sharepoint(u) {
   return { service: 'sharepoint', url: d.href, downloadUrl: d.href, name: '', readable: true };
 }
 
+function nextcloudShare(u, [, base, token]) {
+  // A file shared on its own: its download address, which every version of Nextcloud answers.
+  const url = `${u.origin}${base}/s/${token}/download`;
+  return { service: 'nextcloud', url, downloadUrl: url, name: '', readable: true };
+}
+
+function nextcloudFile(u, [, base, token, path]) {
+  // A file inside a shared folder, at its WebDAV address. The fallback downloads it through the share's own page,
+  // which needs no permission for other web pages.
+  const parts = String(path || '').split('/').filter(Boolean);
+  const name = parts.length ? safeFileName(lastSegment(u.pathname)) : '';
+  let downloadUrl = `${u.origin}${base}/s/${token}/download`;
+  if (parts.length) {
+    const dir = parts.slice(0, -1).map((p) => { try { return decodeURIComponent(p); } catch { return p; } }).join('/');
+    downloadUrl += `?path=${encodeURIComponent(`/${dir}`)}&files=${encodeURIComponent(name)}`;
+  }
+  return { service: 'nextcloud', url: `${u.origin}${u.pathname}`, downloadUrl, name, readable: true };
+}
+
 function google(u) {
   const id = u.searchParams.get('id') || (u.pathname.match(/\/d\/([^/]+)/) || [])[1] || '';
   const downloadUrl = id ? `https://drive.google.com/uc?export=download&id=${encodeURIComponent(id)}` : u.href;
@@ -147,7 +176,7 @@ export function fileNameFromDisposition(header) {
 }
 
 /** The name a service's sign-in or error page shows as, so that the problem can be explained. */
-export const SERVICE_NAMES = Object.freeze({ dropbox: 'Dropbox', onedrive: 'OneDrive', sharepoint: 'OneDrive for work or SharePoint', google: 'Google Drive', web: 'The service that holds the file' });
+export const SERVICE_NAMES = Object.freeze({ dropbox: 'Dropbox', onedrive: 'OneDrive', sharepoint: 'OneDrive for work or SharePoint', google: 'Google Drive', nextcloud: 'Nextcloud', web: 'The service that holds the file' });
 
 /** "1.2 GB", "340 MB", "12 kB" (decimal units, as the Files app and Finder show them). */
 export function formatBytes(n) {

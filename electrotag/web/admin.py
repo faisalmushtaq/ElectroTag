@@ -137,6 +137,12 @@ from electrotag.web.power_line import WRITES as POWER_LINE_WRITES  # noqa: E402
 
 READ_ONLY += POWER_LINE_READS
 OPERATIONS += POWER_LINE_READS + POWER_LINE_WRITES
+# Recordings linked to the study's online repository (electrotag/web/repository.py).
+from electrotag.web.repository import READS as REPOSITORY_READS  # noqa: E402
+from electrotag.web.repository import WRITES as REPOSITORY_WRITES  # noqa: E402
+
+READ_ONLY += REPOSITORY_READS
+OPERATIONS += REPOSITORY_READS + REPOSITORY_WRITES
 # The probability maps of several raters' marks (electrotag/web/probability.py), for administrators only.
 from electrotag.web.probability import READS as PROBABILITY_READS  # noqa: E402
 
@@ -635,7 +641,10 @@ class Admin:
             done.setdefault(key, set()).add((e.get("annotator_id", ""), e.get("mode", ""), e.get("context", "")))
         return assigned, {k: len(v) for k, v in done.items()}
 
-    def recording_record(self, m: dict[str, Any], counts: Any = None) -> dict[str, Any]:
+    def recording_record(self, m: dict[str, Any], counts: Any = None,
+                         repository: dict[tuple[str, str], dict[str, Any]] | None = None) -> dict[str, Any]:
+        """A recording as the admin area lists it; ``repository`` is the index of its links to the online
+        repository (electrotag/web/repository.py), read once for a whole list."""
         assigned, done = counts if counts is not None else self._counts()
         reg = dict(m.get("registration") or {})
         sha, size = fingerprint_of(m)
@@ -651,7 +660,8 @@ class Admin:
                 "assigned": assigned.get(key, 0), "done": done.get(key, 0), "warnings": list(m.get("warnings", [])),
                 "warnings_dismissed": warnings_dismissed(m),
                 "electrode_positions": positions_source(m),
-                "power_line": power_line_state(m), "power_line_hz": power_line_hz(m)}
+                "power_line": power_line_state(m), "power_line_hz": power_line_hz(m),
+                "repository": self.service.repository.state(m, repository)}
 
     def set_record(self, rs: ReferenceSet) -> dict[str, Any]:
         from electrotag.training.guided import Tolerance
@@ -1079,7 +1089,8 @@ class Admin:
             did = self.service.datasets.need_dataset(body.get("dataset_id"))["dataset_id"]
             ms = [m for m in ms if m["scope"] == SCOPE_STUDY and (dataset_of(m) or DEFAULT_DATASET_ID) == did]
         ms.sort(key=lambda m: (m["scope"] != SCOPE_STUDY, m["scope"], m["recording_id"]))
-        return {"recordings": [self.recording_record(m, counts) for m in ms]}
+        repository = self.service.repository.index()
+        return {"recordings": [self.recording_record(m, counts, repository) for m in ms]}
 
     def op_recordings_register(self, user: User, body: dict[str, Any]) -> dict[str, Any]:
         from electrotag.web.manifest_check import MAX_MANIFESTS, ManifestProblem, check_manifest
@@ -1180,7 +1191,8 @@ class Admin:
         """The recordings with warnings found when they were added (Problems), each saying whether they were
         dismissed; the ones not dismissed first, then by where they are and their ID."""
         counts = self._counts()
-        rows = [self.recording_record(m, counts) for m in self.store.manifests() if m.get("warnings")]
+        repository = self.service.repository.index()
+        rows = [self.recording_record(m, counts, repository) for m in self.store.manifests() if m.get("warnings")]
         rows.sort(key=lambda r: (r["warnings_dismissed"] is not None, r["scope"] != SCOPE_STUDY, r["scope"],
                                  r["recording_id"]))
         return {"recordings": rows}
@@ -2090,6 +2102,17 @@ def _power_line_op(name: str) -> Any:
 
 for _name in POWER_LINE_READS + POWER_LINE_WRITES:
     setattr(Admin, f"op_{_name}", _power_line_op(_name))
+def _repository_op(name: str) -> Any:
+    def op(self: Admin, user: User, body: dict[str, Any]) -> dict[str, Any]:
+        return getattr(self.service.repository, f"op_{name}")(user, body)
+
+    op.__name__ = f"op_{name}"
+    op.__doc__ = f"``{name}``: :meth:`electrotag.web.repository.Repository.op_{name}`."
+    return op
+
+
+for _name in REPOSITORY_READS + REPOSITORY_WRITES:
+    setattr(Admin, f"op_{_name}", _repository_op(_name))
 for _name in DATASET_READS + DATASET_WRITES:
     setattr(Admin, f"op_{_name}", _dataset_op(_name))
 for _name in TRACKING_READS:

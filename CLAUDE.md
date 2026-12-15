@@ -45,8 +45,12 @@ install `electrotag/web/firebase/functions/requirements.txt`.
 
 ## Rules that protect the research data
 
-EEG recordings never leave the computer they are on: the browser reads them, and only manifests
-(fingerprints, timing, channels with their places on the head when given, events), annotations and interaction logs go to the study. Source
+EEG recordings never pass through the study: the browser reads them, from the computer they are on or,
+where a study keeps them in its online repository (`electrotag/web/repository.py`, off unless the study
+switches it on), straight from the repository, and only manifests
+(fingerprints, timing, channels with their places on the head when given, events), annotations and interaction logs go to the study.
+A link to a recording in the repository is a secret: it reaches only the people assigned the recording, experts and
+administrators, and never the audit log or the interaction log. Source
 files are read-only: no code path may write to one. A recording is marked complete only after its
 output files (five, and `_channels.tsv` when channels were marked bad) are written, read back and verified (the journalled save in
 `electrotag/app/session/`). The annotation store is the single source of truth; interfaces display

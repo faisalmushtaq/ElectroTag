@@ -52,6 +52,7 @@ allowed for the allowed origins.
   - [Shapes](#shapes)
   - [Operations](#operations)
   - [Power-line frequency](#power-line-frequency)
+  - [Online repository](#online-repository)
   - [Before the study starts](#before-the-study-starts)
   - [Datasets, collections, groups and hand-outs](#datasets-collections-groups-and-hand-outs)
   - [The short-segment quiz (annotators)](#the-short-segment-quiz-annotators)
@@ -311,6 +312,13 @@ for a `done` item with a revision under way (its draft is kept; `status` stays
 `{"elapsed_s", "n_annotations", "viewed_s", "saved_at"}`, where `viewed_s` is
 the seconds of the recording in the draft's `viewed` (overlaps counted once);
 `draft` is null for other items.
+
+`repository` is `{"links": [url, ...]}` for an item the study team has linked to the study's online
+repository, while the study setting `loading.online_repository` is on, and null otherwise (also for a
+recording registered again from another file since it was linked). The links are those of the
+recording's files, which the browser fetches as it fetches a pasted link and opens as a file chosen
+on the computer, so `POST /match` checks the fingerprint as always. An annotator receives the links
+of their own items only ("Online repository" under Administration below).
 
 `POST /match` `{"file_name", "size_bytes", "format", "sha256": "<hex>", "sfreq", "n_samples", "ch_names": [...], "revise": false, "view_saved": false}` →
 
@@ -1204,6 +1212,32 @@ written again).
 | `power_line_set` | `{"items"?: [{"scope"?: "study", "recording_id", "hz"}], "dataset_id"?, "default_hz"?: hz \| null}`, `hz` being any frequency above 0 and at most 1000 Hz (or one in quotes), taken as it is | `{"changed": [recording IDs], "dataset_default": null \| {"dataset_id", "default_hz"}, …as power_line_status_get}`: for some recordings, the frequency their eeg.json gives, confirmed (`"confirmed": true`), or another chosen (`"source": "admin"`); and/or a dataset's default, which never replaces a frequency from the eeg.json (kept in its record as `power_line_default`), which its recordings without a frequency take now and those registered later without one take then (`"source": "dataset_default"`). 400 `bad_request` for another frequency or neither; 404 `unknown_recording`, `unknown_dataset`. Audited | **save** |
 | `power_line_check` | `{"items": [{"scope"?, "recording_id", "found": bool, "value"?: the merged eeg.json's PowerLineFrequency, "sidecars": [{"path", "sha256"}]}]}` (at most 5000) | `{"results": [{"recording_id", "scope", "state", "result": "found" \| "to_confirm" \| "not_found" \| "already" \| "sidecar_changed", "hz"?, "value"?, "message"?}], …as power_line_status_get}`: what the browser read from the recordings' folder chosen again. A sidecar whose path was kept at registration must have the same SHA-256 (`sidecar_changed` otherwise, the recording left as it was); a frequency from the eeg.json or chosen by the study team stays (`already`); without one the dataset's default is taken, or the recording stays `missing`, now checked. Audited | **save** |
 
+### Online repository
+
+A study may keep its recordings in an online repository, a Nextcloud share or any file store that
+serves files at a web address (`electrotag/web/repository.py`). The links are records of the kind
+`repository_links`, one per recording, keyed by a hash of its place and ID, with the fingerprint of
+the file the recording was registered from: a recording registered again from another file has no
+usable link (`changed`) until it is linked again. While `loading.online_repository` is on, annotators
+receive the links of their own recordings with `GET /assignments` (`items[].repository`), and experts
+and administrators ask for any recording's with the expert operation `repository_link_get`. A link
+must be `https://` (or `http://` to this computer), without a user name or password, and at most 2048
+characters. A folder link is turned into each file's address by the file's path in the folder the
+recording was added from (`files.path`, or `vhdr`, `vmrk` and `eeg` for BrainVision, without the
+dataset's path prefix): a Nextcloud share (`…/s/<token>`, also with `/index.php` or `/download`, or
+opened at a subfolder with `?dir=`) becomes `…/public.php/dav/files/<token>/<path>` (Nextcloud 29 and
+later), and any other address has the path added after its own, keeping its query. Folder links of
+Dropbox, OneDrive, SharePoint and Google Drive are refused with 400 `bad_request`, since their files
+have share links of their own. The audit log keeps the recordings and the hosts, never the links.
+
+| Operation | Request body | Response | Kind |
+|---|---|---|---|
+| `repository_links_list` | `{"scope"?}` | `{"enabled": bool, "linked": n, "recordings": [{"scope", "recording_id", "links": [url], "service": "nextcloud" \| "dropbox" \| "onedrive" \| "sharepoint" \| "google" \| "web", "registered": bool, "changed": bool, "set_at", "set_by", "how": "folder" \| "files"}]}`: the recordings with links, in order of place and ID | read |
+| `repository_links_set` | `{"scope"?: "study", "items": [{"recording_id", "links": [url, at most 5]}]}`, or `{"scope"?, "folder": url, "recording_ids": [IDs]}`; at most 1000 recordings | `{"linked": [IDs], "cleared": [IDs], "unchanged": [IDs], "skipped": [{"recording_id", "reason"}]}`: an empty `links` takes the link off; the same links again change nothing; a recording not registered in the place is skipped. 400 `bad_request` for a link that cannot be kept, 413 `too_large`. Audited when something changed | **save** |
+
+`RecordingRecord` (`recordings_list`, `recording_warnings_list`, `recording_update`) gains `repository`:
+`{"n_files", "service", "changed", "set_at", "set_by"}`, or null for a recording without a link.
+
 ### Before the study starts
 
 Four groups of settings decide what a study's results mean, so the study team chooses them before the
@@ -1996,6 +2030,7 @@ The study team's operations (`POST /admin/{op}`, `et_admin`; administrators only
 | `training_requests_decide` | `{"request_ids": [1 to 500], "decision": "approve" \| "decline", "set_id"?, "reason"?}` | `{"decided": n, …as training_requests_list…}`: approving needs `set_id`, a reference set (404 `no_reference_set`); a reason (at most 1000 characters) is shown to the expert. A request decided the same way already is left as it is. 404 `no_request`; 409 `withdrawn` for one the expert took back | **save** |
 | `training_waiting_list` | `{"set_id"}` | `{"set_id", "waiting": [{"recording_id", "file_name", "dataset_id", "requested_by": [IDs], "ratings": {ID: rating}, "approved_at", "approved_by", "registered"}]}`: the recordings approved into the set whose reference is not in it yet | read |
 | `training_waiting_remove` | `{"set_id", "recording_id"}` | `{"removed": bool, …as training_waiting_list…}`: their requests are marked `removed`, and the experts may ask again | **save** |
+| `repository_link_get` | `{"recording_id", "scope"?: "study"}` | `{"enabled": bool, "links": [url] \| null}`: the links of a recording in the study's online repository ("Online repository" under Administration), for an expert or administrator who opens it to review, correct or replay it, or to see everyone's marks; a reference set that uses the study's own recordings finds them in the study. `links` is null while `loading.online_repository` is off, or when the recording has no usable link | read |
 
 The artifact types the training material should hold examples of are the study setting `training.required_types`
 (a list of artifact types of the catalogue, or null for the types on the number keys, `annotation.quick_labels`:

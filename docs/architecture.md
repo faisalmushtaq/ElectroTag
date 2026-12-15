@@ -90,7 +90,12 @@ coach, the practice review and the short-segment quiz). It keeps a draft of
 unsaved work in the browser and on the server, and sends interaction events to
 the server. For administrators it holds the admin area (docs/admin_area.md),
 which registers recordings from the files on the administrator's own computer
-and sends the study only their manifests.
+and sends the study only their manifests. A study may also keep its recordings
+in an online repository (a Nextcloud share or any file store at a web address;
+`electrotag/web/repository.py`, switched on with `loading.online_repository`):
+the study keeps only each recording's links, the browser fetches the files
+from the repository itself and opens them as files chosen on the computer, and
+nothing of the EEG passes through the study.
 
 **The server** (Python, `electrotag/web/`) holds:
 

@@ -29,6 +29,7 @@ research team.
 - [Idle time (12 November 2026)](#idle-time-12-november-2026)
 - [Settings chosen before the study starts (12 November 2026)](#settings-chosen-before-the-study-starts-12-november-2026)
 - [Experts looking for training recordings (16 November 2026)](#experts-looking-for-training-recordings-16-november-2026)
+- [Recordings in the study's online repository (15 December 2026)](#recordings-in-the-studys-online-repository-15-december-2026)
 - [Decisions still open](#decisions-still-open)
 <!-- /contents -->
 
@@ -874,6 +875,45 @@ The artifact types that need training material (`training.required_types`) defau
 the nine the study annotates most, as the research team asked; the setting is null until the study chooses, so a study
 that changes its keys is followed. It counts the experts' reference marks in the training sets, the material that
 trainees learn from and are assessed against.
+
+## Recordings in the study's online repository (15 December 2026)
+
+The project lead asked for recordings to be kept in an online repository, Nextcloud first and other
+major file stores where possible, so that annotators would need neither an account there nor their
+own copy of the data, with the study team alone linking files to it and the usual way of choosing
+files kept. This changes a rule the project had kept since October: the EEG stays on the computers
+that hold it. The study team confirmed that its approvals allow recordings to be kept online and given
+to the people assigned them, and the feature is off until a study switches it on, with the guide
+asking that the approvals be checked first.
+
+The browser fetches the files from the repository itself, as it already fetched Dropbox and OneDrive
+links, so they never pass through the study, and the fingerprint check stays exactly as for a file
+chosen on the computer. A relay through the study's functions would have spared the repository any
+change of settings, but it would carry every recording through Firebase, cost money for each
+download and meet the functions' limits on the size of an answer. The price of fetching directly is
+that the repository must allow other web pages to read its files (CORS), which Nextcloud does not do
+until the web server in front of it is told to. The admin area therefore checks a link as an annotator's browser would as soon as recordings are
+linked and says what stands in the way, the guide gives the lines for Apache and nginx, and an
+annotator whose recording cannot be fetched is offered the download and choice that pasted links
+already offered.
+
+The study team pastes share links rather than giving ElectroTag a password for the repository.
+Uploading from the admin area would have tied the feature to Nextcloud's own interface and kept a
+credential in the study; a share link works the same way with any store that serves files at an
+address. Folder links keep linking cheap for whole datasets: since a recording's ID is its path in the
+folder it was added from, the study turns a Nextcloud folder share into each file's address in
+Nextcloud's WebDAV for public shares, which its developer documentation gives as
+`/public.php/dav/files/{share_token}` from Nextcloud 29, and adds the path to any other address. The
+documentation was checked in December 2026. Dropbox, OneDrive and Google Drive give each file a share
+link of its own, so their recordings are linked one at a time.
+
+A share link is a key to its file. Each annotator receives the links of their own recordings only, with
+their list of work, and experts and administrators ask for the link of a recording they open; the page
+never shows one, and neither the audit log nor the interaction log records one (the audit log keeps
+the recordings and the repository's host). A link cannot be hidden from someone who reads the page's
+traffic with the browser's developer tools, which the guide says plainly. Each link is kept with the
+fingerprint of the file the recording was registered from, so a recording registered again from
+another file stops receiving a link that would lead to the old one.
 
 ## Decisions still open
 

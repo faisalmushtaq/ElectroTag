@@ -174,6 +174,9 @@ export class SettingsSection {
     for (const [p, t] of Object.entries(c.types || {})) addType(p, t);
     const bidsTypes = checkbox('Take channel types from the recordings\' channels.tsv files', ld.apply_channel_types_from_bids !== false);
     const bidsBad = checkbox('Show the bad channels listed in channels.tsv in grey', ld.show_bids_bad_channels !== false);
+    // the study's online repository (docs/admin_area.md, "The online repository"; admin/repository.js)
+    const repository = checkbox('Open recordings for annotators from the study\'s online repository (Nextcloud or another file store), where they are linked', ld.online_repository === true);
+    repository.input.name = 'online_repository';
     // selection
     const strategy = select(SELECTION, sel.strategy || 'random');
     const seed = numberInput({ value: sel.seed ?? '', min: 0, step: 1 });
@@ -306,7 +309,7 @@ export class SettingsSection {
           scalings: Object.fromEntries(SCALING_TYPES.filter((t) => String(scal[t].value).trim() !== '')
             .map((t) => [t, fromMicrovolts(numberOf(scal[t], `Scale for ${t.toUpperCase()}`, { min: 0.001 }))])) },
         channels: { hide: hide.value.split('\n').map((x) => x.trim()).filter(Boolean), types },
-        loading: { apply_channel_types_from_bids: bidsTypes.input.checked, show_bids_bad_channels: bidsBad.input.checked },
+        loading: { apply_channel_types_from_bids: bidsTypes.input.checked, show_bids_bad_channels: bidsBad.input.checked, online_repository: repository.input.checked },
         selection: { strategy: strategy.value, seed: strategy.value === 'seeded' ? numberOf(seed, 'Seed', { min: 0, integer: true }) : (sel.seed ?? null) },
         annotation: { quick_labels: chosen, hidden_labels: choosable.map((l) => l.label).filter((n) => !available.values().includes(n)), min_duration_samples: numberOf(shortest, 'Shortest annotation', { min: 1, integer: true }),
           break_reminder_minutes: numberOf(breakAfter, 'Break reminder after', { min: 0, max: 240 }),
@@ -382,6 +385,12 @@ export class SettingsSection {
         h('p.caption', {}, 'For channels whose type cannot be told from the name, for example EXG1 to EXG8 as EOG.'),
         typesHost, h('div.btn-row', {}, h('button.btn.small', { type: 'button', onclick: () => addType() }, 'Add a pattern')),
         bidsTypes, bidsBad),
+      card('Online repository',
+        repository,
+        h('p.caption', {}, 'On, annotators need neither an account in the repository nor a copy of their own: each recording linked under Recordings is fetched '
+          + 'from there into their browser when they open it, and its fingerprint is checked as for a file chosen on the computer. Only the people a recording is '
+          + 'assigned to, and experts and administrators, receive its link. Off, the links are kept and annotators choose their files as before. '
+          + 'Check that the study\'s ethics approval and data agreements allow the recordings to be kept online before switching it on.')),
       card('The next recording',
         h('div.form-grid', {}, field('How it is chosen', strategy), field('Seed', seed, { hint: 'For a reproducible order: the same seed gives the same order.' })),
         h('p.caption', {}, 'Random: a recording the annotator has not finished, chosen at random. Reproducible: an order made from the seed and the annotator ID. Assignment order: as the recordings were assigned. Unfinished work always comes first.')),

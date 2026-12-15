@@ -64,6 +64,7 @@ export const SERVER_ONLY_EXPERT = {
   training_request: 'ask for recordings to be added to training',
   training_request_withdraw: 'ask for recordings to be added to training',
   browse_carry: 'start from your marks when you annotate a training recording',
+  repository_link_get: 'open recordings from an online repository', // (repository.py)
 };
 
 /** Every operation of the registry, by name (a name is given once). */

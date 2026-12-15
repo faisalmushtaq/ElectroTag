@@ -34,7 +34,8 @@
     "preload_memory_limit_mb": 2048,
     "hash_source_files": true,
     "apply_channel_types_from_bids": true,
-    "show_bids_bad_channels": true
+    "show_bids_bad_channels": true,
+    "online_repository": false
   },
   "channels": {
     "hide": [
