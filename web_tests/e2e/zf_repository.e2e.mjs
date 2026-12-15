@@ -2,7 +2,7 @@
 // stand-in Nextcloud on another port that serves the study's recordings at Nextcloud's WebDAV addresses for public
 // shares: one share lets other web pages read its files (CORS), the other does not. The study team switches the
 // repository on in Study settings, links the study's dataset to the shared folder in Recordings, and the page checks a
-// link as an annotator's browser would; A01 then opens their next recording, a BrainVision recording of three files,
+// link as an annotator's browser would; an annotator then opens a recording, a BrainVision recording of three files,
 // which comes from the repository by itself, with its fingerprint checked; the link is never written to the
 // interaction log. A recording whose share refuses other pages says so and offers the download and choice instead.
 // Everything is put back afterwards: other tests share this study.
@@ -54,15 +54,17 @@ export const tests = [
       const { assert } = t;
       const repo = await nextcloud(path.join(t.study.dir, 'recordings', 'study'));
       const admin = (await api(t, null, '/login', { annotator_id: 'ADMIN', password: PASSWORD })).token;
-      // Two of A01's recordings not yet finished (other tests share this study and may have saved some): the BrainVision
-      // recording sub-001 when it is still to do, and another to try a share that refuses other pages.
-      const a01 = (await api(t, null, '/login', { annotator_id: 'A01', password: PASSWORD })).token;
-      const mine = (await fetch(`${t.study.base}api/v1/assignments`, { headers: { 'X-ElectroTag': '1', Authorization: `Bearer ${a01}` } }).then((r) => r.json())).items
-        .filter((i) => i.mode === 'standard' && ['todo', 'in_progress'].includes(i.status));
-      const first = mine.find((i) => i.recording_id === SUB1) || mine[0];
-      const other = mine.find((i) => i !== first);
-      assert.ok(first && other, 'A01 has two recordings to do');
+      // An annotator of its own (other tests share this study and save work): given the BrainVision recording sub-001
+      // and another, to try a share that refuses other pages.
       const listed = (await api(t, admin, '/admin/recordings_list', { scope: 'study' })).recordings;
+      const usable = listed.filter((r) => !r.retired && r.power_line_hz);
+      const picks = [usable.find((r) => r.recording_id === SUB1) || usable[0], usable.find((r) => r.recording_id !== SUB1 && r !== usable[0]) || usable[1]];
+      assert.ok(picks[0] && picks[1] && picks[0] !== picks[1], 'the study has two recordings to give');
+      const who = `R${String(Date.now()).slice(-6)}`;
+      await api(t, admin, '/admin/user_add', { annotator_id: who, display_name: 'Repository tester', password: PASSWORD, roles: ['annotator'] });
+      await api(t, admin, '/admin/assign', { annotator_ids: [who], recording_ids: picks.map((r) => r.recording_id) });
+      await api(t, admin, '/admin/training_let_through', { annotator_id: who, open: true }).catch(() => {});
+      const [first, other] = picks;
       const dataset = listed.find((r) => r.recording_id === first.recording_id).dataset_id || 'study-recordings';
       const linkedBefore = new Set((await api(t, admin, '/admin/repository_links_list', {})).recordings.map((r) => r.recording_id));
       try {
@@ -104,12 +106,13 @@ export const tests = [
         const audit = await api(t, admin, '/admin/audit', {});
         assert.ok(!JSON.stringify(audit.entries.slice(0, 3)).includes(OPEN), 'the share link is not in the audit log');
 
-        // A01: the recording (three BrainVision files, for sub-001) comes from the repository, with no file chosen.
+        // The annotator: the recording (three BrainVision files, for sub-001) comes from the repository, with no file chosen.
         const page = await t.newPage({ url: t.study.base, width: 1440, height: 900 });
-        await signIn(page, 'A01', PASSWORD);
+        await signIn(page, who, PASSWORD);
         await waitForRoute(page, 'home', 30000);
         await recordEvents(page);
         const item = await page.evaluate((rid) => globalThis.ElectroTag.assignments.items.find((i) => i.recording_id === rid), first.recording_id);
+        assert.equal(item.status, 'todo');
         assert.deepEqual(item.repository.links, mineLinked.links);
         repo.seen.length = 0; // (the study team's check asked for one file already)
         await page.evaluate((rid) => globalThis.ElectroTag.openAssignment(globalThis.ElectroTag.assignments.items.find((i) => i.recording_id === rid)), first.recording_id);
