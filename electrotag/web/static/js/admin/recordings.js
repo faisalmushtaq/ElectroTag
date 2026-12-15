@@ -21,6 +21,7 @@ import { DEFAULT_DATASET_ID, collisionsOf, datasetBody, prefixed } from './datas
 import { findPositions, positionsText, withElectrodePositions } from './positions.js';
 import { folderLine, recordingsFolder } from '../views/folder.js';
 import { powerLineCard } from './power_line.js';
+import { addFolderField, linkToFolder, checkOne, repositoryCard, repositoryChip, repositoryDetail } from './repository.js';
 
 /** The module that reads recordings for the register (js/eeg/register.js); tests may replace it. */
 export async function loadRegisterModule() {
@@ -46,10 +47,11 @@ export class RecordingsSection {
     this._buildList();
     this._buildAdd();
     this.powerLine = powerLineCard(this); // each recording's power-line frequency, for its notch filter
+    this.repository = repositoryCard(this); // links to the study's online repository, while the study uses one
     this.el = h('section.admin-section', { 'data-section': 'recordings' },
-      sectionHead('Recordings', 'The recordings of the study and of its reference sets. Each is known by its description (its manifest): the EEG stays on the computers where the files are.'),
+      sectionHead('Recordings', 'The recordings of the study and of its reference sets. Each is known by its description (its manifest): the EEG stays on the computers where the files are, or in the study\'s online repository.'),
       this.msg,
-      this.powerLine.el, this.addCard, this.listCard, this.detail);
+      this.powerLine.el, this.addCard, this.repository.el, this.listCard, this.detail);
   }
 
   async show(params) {
@@ -85,6 +87,8 @@ export class RecordingsSection {
     this._fillScopes();
     this._fillDatasets();
     this._filter();
+    await this.repository.load();
+    this.addFolder.el.hidden = !this.repository.state.enabled;
     if (this.detailKey) this._renderDetail();
     await this.powerLine.load();
   }
@@ -187,7 +191,8 @@ export class RecordingsSection {
       { title: 'Channels', num: true, sort: (r) => r.n_channels, render: (r) => String(r.n_channels ?? '') },
       { title: 'Done', num: true, sort: (r) => r.done ?? 0, render: (r) => `${r.done ?? 0} of ${r.assigned ?? 0}` },
       { title: 'Status', sort: (r) => (r.retired ? 1 : 0), render: (r) => h('span.chips-inline', {}, r.retired ? chip('Retired', 'warning') : chip('In use', 'done'),
-        (r.warnings || []).length ? chip(plural(r.warnings.length, 'warning'), 'warning') : null) },
+        (r.warnings || []).length ? chip(plural(r.warnings.length, 'warning'), 'warning') : null,
+        this.repository && this.repository.state.enabled ? repositoryChip(r) : null) },
       { title: '', cls: 'actions', render: (r) => h('button.btn.small', { type: 'button', onclick: () => this.openDetail(r) }, 'Manage') },
     ], [], { empty: 'No recordings match. Add some from this computer.', rowKey: (r) => `${r.scope}|${r.recording_id}`, caption: 'Recordings',
       sortable: true, selectable: true, onSelect: (keys) => this._bulkBar(keys) });
@@ -241,7 +246,10 @@ export class RecordingsSection {
         h('button.btn.small', { type: 'button', 'data-log': 'bulk-assign-to', disabled: !study.length,
           title: study.length ? null : 'Only the study\'s own recordings are assigned from here; training recordings come from their reference set.',
           onclick: () => this.area.go('assignments', { recordings: study.map((r) => r.recording_id) }) }, 'Assign to…'),
-        retire(true), retire(false), removeHost,
+        retire(true), retire(false),
+        this.repository.state.enabled ? h('button.btn.small', { type: 'button', 'data-log': 'bulk-repository',
+          onclick: () => this.repository.useChosen(this._chosen(this.table.selected())) }, 'Link to the online repository…') : null,
+        removeHost,
         h('button.btn.small.quiet', { type: 'button', onclick: () => this.table.clearSelection() }, 'Clear the choice')),
       progress, msg);
   }
@@ -327,6 +335,7 @@ export class RecordingsSection {
       ]),
       (r.warnings || []).length ? h('div.banner', {}, h('p', {}, h('b', {}, 'Found when it was added')), h('ul', {}, r.warnings.map((w) => h('li', {}, w)))) : null,
       field('Notes', notes), h('div.btn-row', {}, save, retire),
+      this.repository.state.enabled ? repositoryDetail(this, r) : null,
       r.scope === 'study' && (r.done ?? 0) > 0 ? h('div.btn-row', {}, h('button.btn', { type: 'button', 'data-log': 'recording-overlay',
         title: 'Everyone\'s saved marks on this recording, over the EEG',
         onclick: async () => (await import('../expert/overlay.js')).startOverlay(this.area.app, { recording_id: r.recording_id },
@@ -347,6 +356,7 @@ export class RecordingsSection {
     this.datasetField = field('Dataset', this.addDataset, { hint: 'The source dataset the recordings come from. Its details and licence are on the Datasets page.' });
     this.newDatasetHost = h('div.ds-new-host', { hidden: true });
     this.replace = checkbox('Replace recordings that are registered already (their description is updated)');
+    this.addFolder = addFolderField(); // the folder's link in the online repository, while the study uses one
     const folderInput = h('input', { type: 'file', multiple: true, webkitdirectory: true, hidden: true, 'data-log': 'register-folder',
       onchange: () => { const f = [...folderInput.files]; folderInput.value = ''; if (f.length) this.read(f); } });
     const filesInput = h('input', { type: 'file', multiple: true, hidden: true, 'data-log': 'register-files',
@@ -381,6 +391,7 @@ export class RecordingsSection {
       h('div.form-grid', {}, field('Add them to', this.addScope, { hint: 'Recordings for a reference set are only offered for training, never for study annotation.' }),
         this.datasetField),
       this.newDatasetHost,
+      this.addFolder.el,
       this.replace,
       h('div.btn-row', {}, this.folderBtn, this.myFolderBtn, this.filesBtn), folderInput, filesInput, this.folderLine,
       this.progress, this.addMsg, this.review);
@@ -560,6 +571,20 @@ export class RecordingsSection {
         h('div.btn-row', {}, h('button.btn.small', { type: 'button', onclick: () => picker.click() }, 'Choose position files…'), picker)) : null);
   }
 
+  /** What linking the recordings just added to the online repository did. */
+  _linkedNote(linked) {
+    if (linked.problem) {
+      const m = messageArea();
+      m.problem(linked.problem);
+      return h('div', {}, h('p', {}, h('b', {}, 'The recordings were added, but not linked to the online repository.')), m,
+        h('p.caption', {}, 'Link them from the Online repository card above.'));
+    }
+    const { out, checked } = linked;
+    return h(`div.${checked && !checked.ok ? 'banner' : 'note'}`, { role: 'status' },
+      h('p', {}, h('b', {}, `Linked ${plural(out.linked.length + out.unchanged.length, 'recording')} to the online repository${out.skipped.length ? `; ${out.skipped.length} not linked` : ''}.`)),
+      checked ? h('p', {}, `Checked ${checked.recording_id}: ${checked.message}`) : null);
+  }
+
   /** Send the manifests found, in groups small enough for one request each. */
   async register() {
     if (this.job || !this.found || !this.found.manifests.length) return;
@@ -600,8 +625,21 @@ export class RecordingsSection {
       await this.reload();
       return;
     }
-    this.progress.hide();
     const r = mergeRegisterResults(results);
+    // linked to the online repository as they are added, when its folder link was given
+    const folderLink = this.repository.state.enabled ? this.addFolder.input.value.trim() : '';
+    let linked = null;
+    const ids = [...r.added, ...r.replaced];
+    if (folderLink && ids.length) {
+      try {
+        const out = await linkToFolder(this.area, scope, folderLink, ids, (i, n) => this.progress.set(i / n, `Linking ${i + 1}–${n} to the online repository…`));
+        this.progress.set(null, 'Checking one of them as an annotator\'s browser would…');
+        linked = { out, checked: out.linked.length || out.unchanged.length ? await checkOne(this.area, scope, [...out.linked, ...out.unchanged][0]) : null };
+      } catch (exc) {
+        linked = { problem: exc };
+      }
+    }
+    this.progress.hide();
     this.found = null;
     clear(this.review);
     const list = (items) => h('ul.compact', {}, items.slice(0, 50).map((x) => h('li.file', {}, x)), items.length > 50 ? h('li', {}, `and ${items.length - 50} more`) : null);
@@ -611,7 +649,8 @@ export class RecordingsSection {
       r.replaced.length ? h('div.note', {}, h('p', {}, h('b', {}, 'Replaced')), list(r.replaced)) : null,
       r.skipped.length ? h('div.banner', {}, h('p', {}, h('b', {}, 'Skipped')),
         h('ul', {}, r.skipped.map((x) => h('li', {}, h('span.file', {}, x.recording_id), `: ${x.reason}`)))) : null,
-      r.added.length && scope === 'study' ? h('div.btn-row', {}, h('button.btn', { type: 'button', 'data-log': 'register-assign', onclick: () => this.area.go('assignments', { recordings: [...r.added] }) }, 'Assign them…')) : null);
+      r.added.length && scope === 'study' ? h('div.btn-row', {}, h('button.btn', { type: 'button', 'data-log': 'register-assign', onclick: () => this.area.go('assignments', { recordings: [...r.added] }) }, 'Assign them…')) : null,
+      linked ? this._linkedNote(linked) : null);
     this._setJob(null);
     await this.reload();
   }

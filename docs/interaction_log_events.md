@@ -760,14 +760,17 @@ can ask the same question, but the admin area is not logged.
 
 ### `link_fetched`
 
-A recording's files downloaded from a link (Open from a link). The link itself is a secret and is
-never logged.
+A recording's files downloaded from a link (Open from a link, or the study's online repository).
+The link itself is a secret and is never logged.
 
 | Field | Meaning |
 |---|---|
-| `service` | `dropbox`, `onedrive`, `sharepoint`, `google`, or `web` for any other address. |
+| `service` | `dropbox`, `onedrive`, `sharepoint`, `google`, `nextcloud`, or `web` for any other address. |
 | `files` | The number of files downloaded. |
 | `size_bytes` | Their size together. |
+| `from` | `pasted` for a link the person pasted, `repository` for the links the study keeps of the recording in its online repository, which the page fetches by itself. |
+
+**Older logs:** no `from` before `schema_version` 1.6.0 (every link was pasted).
 
 ### `link_failed`
 
@@ -778,8 +781,11 @@ A link could not be opened.
 | `service` | As in [`link_fetched`](#link_fetched), or empty when the link could not be read at all. |
 | `kind` | Why: for example `refuses` or `blocked` (the service does not let other pages read its files), `page` (the link opens a web page instead of the file), `not_found`, `not_public`, `too_large`, `interrupted`, `offline`, `aborted` (stopped), or a link that is not one: `not_a_link`, `insecure`, `folder`, `not_a_file`, `empty`. |
 | `status` | The service's HTTP status, or 0. |
+| `from` | As in [`link_fetched`](#link_fetched). |
 
 **Comes near:** [`link_fallback`](#link_fallback).
+
+**Older logs:** no `from` before `schema_version` 1.6.0 (every link was pasted).
 
 ### `link_fallback`
 
@@ -2525,7 +2531,7 @@ written again.
 |---|---|
 | `type` | `header`. |
 | `schema` | `electrotag.interaction_log`. |
-| `schema_version` | `1.5.0` for logs written now (see below). |
+| `schema_version` | `1.6.0` for logs written now (see below). |
 | `started_at` | The local date and time, with its UTC offset. |
 | `visit_id` | The visit. |
 | `annotator_id` | The person signed in. |
@@ -2545,8 +2551,10 @@ A trainee who has finished the programme signs in to visits of mode `standard` w
 false, though they stay enrolled in its set. A change during the visit is a
 [`context_changed`](#context_changed).
 
-**Older logs.** Logs of `schema_version` 1.4.0 differ in one way: their [`view`](#view) events have
-no `cause`. Logs of 1.3.0 differ in that way too, and their header also carries `assessment_kind`,
+**Older logs.** Logs of `schema_version` 1.5.0 differ in one way: their
+[`link_fetched`](#link_fetched) and [`link_failed`](#link_failed) events have no `from`, and every
+link in them was pasted. Logs of 1.4.0 differ in that way too, and their [`view`](#view) events have
+no `cause`. Logs of 1.3.0 differ in those ways too, and their header also carries `assessment_kind`,
 `dataset_root` and `output_root`, which are always empty. Logs of 1.2.0 differ in those ways too, and
 in three more: their [`visit_started`](#visit_started) also carries `mode`, `choose_recording`
 (always true), `reference_set` and `assessment_kind` (always empty), which repeat the header; a visit

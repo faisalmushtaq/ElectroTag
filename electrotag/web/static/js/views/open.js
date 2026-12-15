@@ -9,6 +9,7 @@ import { CAN_CHOOSE_FOLDER, acceptFiles } from '../util.js';
 import { linkPanel } from './links_panel.js';
 import { deviceRow, keepLinkCheck, keptCopy } from './device.js';
 import { folderLine, openFromFolder } from './folder.js';
+import { repositoryItems } from '../data/repository.js';
 
 const FORMAT_HINT = {
   edf: 'Choose the .edf file.',
@@ -125,17 +126,24 @@ export class OpenView {
     const keep = keepLinkCheck(this.app);
     return linkPanel({
       onFiles: (files, info) => {
-        const later = electrodeSidecars(files).length || !info || !info.links ? null : fetchNeighbourElectrodes(info.links);
+        // (the study keeps a linked recording's electrode positions with its description, so none are looked for)
+        const later = electrodeSidecars(files).length || !info || !info.links || this.fromRepository ? null : fetchNeighbourElectrodes(info.links);
         this.handle(files, false, { kind: 'link', keep: Boolean(keep && keep.box.checked), ...(later ? { laterSidecars: later } : {}) });
       },
       chooseFile: () => this.fileInput.click(), extra: keep ? keep.el : null });
   }
 
-  /** A copy of the expected recording kept on this device (js/views/device.js) opens by itself. */
+  /**
+   * A copy of the expected recording kept on this device (js/views/device.js) opens by itself; then one in the
+   * person's recordings folder; then the study's online repository, where the study team has linked it.
+   */
   async openKeptCopy(recordingId) {
     const got = await keptCopy(this.app, recordingId);
     if (this.app.openView !== this || this.app.route !== this.route) return;
-    if (!got) { await this.openFromFolder(); return; } // not kept here: from the recordings folder, if it is there
+    if (!got) { // not kept here: from the recordings folder, if it is there, or else from the online repository
+      if (!(await this.openFromFolder())) await this.openFromRepository();
+      return;
+    }
     if (got.problem) { this.showMessage(got.problem, [this.chooseAgainButton()]); return; }
     this.handle(got.files, false, { kind: 'device', keep: false, sha256: got.meta.sha256 });
   }
@@ -144,6 +152,35 @@ export class OpenView {
   async openFromFolder() {
     if (!this.expected || this.app.openView !== this || this.app.route !== this.route) return false;
     return openFromFolder(this.app, this, this.expected.file_name, { keep: Boolean(this.device.box && this.device.box.checked) });
+  }
+
+  /**
+   * The links of the expected recording in the study's online repository (docs/using.md, "Recordings from the
+   * study's online repository"): an annotator's own recordings carry them (items[].repository of the assignments);
+   * an expert or administrator asks for them. The files are fetched like a pasted link, and the link is never shown.
+   * @returns {Promise<boolean>} whether a download was started
+   */
+  async openFromRepository() {
+    const exp = this.expected;
+    if (!exp || !exp.recording_id || this.app.openView !== this || this.app.route !== this.route) return false;
+    let links = exp.repository && Array.isArray(exp.repository.links) ? exp.repository.links : null;
+    const b = this.app.backend;
+    if (!links && this.purpose && this.app.isExpert && b && !b.isDemo && typeof b.expert === 'function') {
+      try {
+        const got = await b.expert('repository_link_get', { recording_id: exp.recording_id, ...(exp.scope ? { scope: exp.scope } : {}) });
+        links = got && Array.isArray(got.links) ? got.links : null;
+      } catch { links = null; } // an older study, or none: the person chooses the file as before
+      if (this.app.openView !== this || this.app.route !== this.route) return false;
+    }
+    const items = repositoryItems(links);
+    if (!items.length || !this.links || this.links.busy()) return false;
+    this.fromRepository = true;
+    this.showMessage('This recording is kept in the study\'s online repository: it is being fetched into this browser, then opened as if you had chosen it here.');
+    this.links.open(items, { fromRepository: true })
+      .then((ok) => { if (!ok && this.app.openView === this) { clear(this.result); reveal(this.links.el.querySelector('.link-status') || this.links.el); } })
+      .catch(() => {})
+      .finally(() => { this.fromRepository = false; });
+    return true;
   }
 
   /** The view is no longer shown: a download from a link still running is stopped. */

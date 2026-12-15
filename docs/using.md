@@ -25,6 +25,7 @@ at the end of the Help tab of the annotation view; each link opens the guide in 
 - [Progress and milestones](#progress-and-milestones)
 - [Opening a recording](#opening-a-recording)
 - [Opening a recording from a link](#opening-a-recording-from-a-link)
+- [Recordings from the study's online repository](#recordings-from-the-studys-online-repository)
 - [Your recordings folder](#your-recordings-folder)
 - [Recordings kept on this device](#recordings-kept-on-this-device)
 - [The annotation view](#the-annotation-view)
@@ -378,7 +379,7 @@ with where you were, the annotations kept and the time worked so far.
 
 ## Opening a recording from a link
 
-Your study team may keep the recordings in Dropbox or OneDrive and send you a link to each one
+Your study team may keep the recordings in Dropbox, OneDrive or Nextcloud and send you a link to each one
 instead of the file. Paste the link into Open from a link, under the place where you drop files,
 and press Open the link. For a BrainVision recording paste the links of its three files, one per
 line. The page fetches the file straight from Dropbox or OneDrive into this browser, showing how
@@ -413,6 +414,22 @@ cannot reach your Downloads folder, so delete the downloaded file there yourself
 finished with it: in the Files app on an iPad, press and hold the file and choose Delete; on a
 Mac, drag it from Downloads in the Finder to the Bin; in Windows, select it in File Explorer and
 press Delete.
+
+## Recordings from the study's online repository
+
+Your study team may keep the recordings in an online repository, such as a Nextcloud server, and
+link each one there. A linked recording opens by itself when you open it from your list: the page
+fetches its files from the repository into this browser, shows how much has arrived, and then reads
+it and checks its fingerprint exactly as if you had chosen it on your computer. You need no account
+in the repository and no copy of your own, and you never see or type the link. The files come
+straight from the repository and are never sent to the study. Tick Keep a copy on this device, under
+Open from a link, and the recording opens again later without downloading; a copy kept on this
+device, or the recording in your recordings folder, is used first when there is one.
+
+If the recording cannot be fetched, the page says why under Open from a link and offers the next
+step: Download the file opens it from the repository in a new tab, and Choose the downloaded file
+then opens the usual file chooser. When the page says that the repository did not let it read the
+file, tell your study team, since the repository's settings need a change that only they can make.
 
 ## Your recordings folder
 

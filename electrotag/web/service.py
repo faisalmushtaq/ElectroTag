@@ -340,6 +340,9 @@ class StudyService:
         from electrotag.web.power_line import PowerLine
 
         self.power_line = PowerLine(self)  # each recording's power-line frequency, which sets its notch filter
+        from electrotag.web.repository import Repository
+
+        self.repository = Repository(self)  # recordings linked to the study's online repository
         self.tracking = Tracking(self)
         from electrotag.web.questionnaire import Questionnaire
 
@@ -586,8 +589,11 @@ class StudyService:
             out.append(d)
         # the hand-outs of the study team (datasets.py): titles and due dates only, never a dataset's details
         per_item, due = self.datasets.annotator_view(user, items)
+        # the links of the person's own recordings in the study's online repository, while the study uses it
+        linked = self.repository.for_items(items)
         for i, d in zip(items, out, strict=True):
             d["handout"] = per_item.get(i.key)
+            d["repository"] = linked.get(i.key)
         return {"items": out, "due": due,
                 "next": nxt.recording_id if nxt is not None else None,
                 "next_item": ({"recording_id": nxt.recording_id, "mode": nxt.mode, "context_id": nxt.context_id}

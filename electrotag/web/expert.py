@@ -58,6 +58,7 @@ EXPERT_MODULES: tuple[str, ...] = (
     "electrotag.web.overlay",  # everyone's marks on one recording: lanes and the crowd (overlay_get)
     "electrotag.web.overlay_facets",  # the overlay's filters by group and by experience
     "electrotag.web.candidates",  # looking through datasets for training recordings, and asking for them
+    "electrotag.web.repository",  # the links of a recording in the study's online repository (repository_link_get)
 )
 #: Operations that people without the expert role may ask for too; each checks itself who may see what (an
 #: annotator's own corrected version, an expert's session shown to trainees with the expert's consent).

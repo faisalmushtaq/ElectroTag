@@ -557,6 +557,9 @@ class Settings:
     break_reminder_minutes: float = 50.0  # minutes of work since the last break before a reminder (0: none)
     idle_pause_minutes: float = 3.0  # minutes without input after which the clock pauses itself (0: never)
     coverage_check: str = "warn"  # "warn": Save and Finish lists the parts never on screen; "off"
+    # loading.online_repository: annotators' browsers fetch each recording from the study's online repository
+    # (Nextcloud or another file store), where the study team has linked it (electrotag/web/repository.py).
+    online_repository: bool = False
     confidence: str = "optional"  # CONFIDENCE_SETTINGS: how sure the annotator is of each mark (docs/using.md)
     # review, training and replay: corrections and adjudication, the training path's policy, and replays.
     review: ReviewSettings = field(default_factory=ReviewSettings)
@@ -611,6 +614,7 @@ class Settings:
                 hash_source_files=bool(load["hash_source_files"]),
                 apply_channel_types_from_bids=bool(load.get("apply_channel_types_from_bids", True)),
                 show_bids_bad_channels=bool(load.get("show_bids_bad_channels", True)),
+                online_repository=_flag(load, "loading", "online_repository", False),
                 hidden_channel_patterns=tuple(str(x) for x in chans.get("hide", [])),
                 selection_strategy=str(sel["strategy"]),
                 selection_seed=None if sel.get("seed") is None else int(sel["seed"]),

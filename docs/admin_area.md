@@ -30,6 +30,7 @@ another way, for example on an encrypted drive, and open them in their own brows
 - [Recordings](#recordings)
   - [Adding recordings from this computer](#adding-recordings-from-this-computer)
   - [Power-line frequency](#power-line-frequency)
+  - [The online repository](#the-online-repository)
   - [Notes, retiring and removing](#notes-retiring-and-removing)
 - [Giving out work](#giving-out-work)
   - [Assignments](#assignments)
@@ -595,6 +596,93 @@ If you close the page before Add, nothing is registered. If the connection fails
 through, the page says how many recordings were added; choose Add again for the rest, and those
 added already are skipped. The `electrotag-web register` command remains for registering from the
 command line.
+
+### The online repository
+
+A study can keep its recordings in an online repository, such as a Nextcloud server or any file store
+that serves files at a web address, so that annotators need neither an account there nor a copy of
+their own. Each annotator's browser then fetches a recording from the repository when they open it,
+reads it and checks its fingerprint exactly as for a file chosen on the computer, so the recording
+still has to be registered here first (above). The files travel from the repository straight to the
+browser and never pass through the study. Choosing files on the computer, a recordings folder, a
+copy kept on the device and Open from a link all go on working as before, for every recording and
+whether or not it is linked.
+
+The repository is optional and is switched on in Study settings, under Online repository. Check
+first that the study's ethics approval and data agreements allow the recordings to be kept online,
+since anyone who has a recording's share link can download it. While it is off, the study keeps any
+links already made and gives them to no one. While it is on, the Online repository card appears in
+Recordings, together with the places below where recordings are linked.
+
+Only the study team links recordings, and there are three ways to do it. When adding recordings,
+paste the share link of the same folder in the repository into Its folder in the online repository,
+and the recordings are linked as they are added. Later, in the Online repository card, paste the
+folder's link, choose a dataset or a reference set, and choose Link them; Leave the recordings that
+are linked already as they are, ticked at first, links only the rest. To link some recordings
+only, tick them in the list and choose Link to the online repository… in the bar under it, which
+fills in the card. In each of these the study finds every recording in the folder by its path, as
+when it was added: `sub-001/eeg/sub-001_task-rest_eeg.vhdr` in a folder shared as
+`https://cloud.example.ac.uk/s/Ab12Cd34Ef56Gh7` is fetched from
+`https://cloud.example.ac.uk/public.php/dav/files/Ab12Cd34Ef56Gh7/sub-001/eeg/sub-001_task-rest_eeg.vhdr`,
+with the .vmrk and .eeg beside it for a BrainVision recording. A dataset added with a path prefix
+is found without the prefix, as the folder had no prefix. Any other web address of a folder has the
+path added after it, keeping anything after a question mark, such as the signature of a link from
+Amazon S3 or Azure. Finally, a recording's page (Manage) shows its links one per line and lets you
+change them, paste a link for each of its files (the way to link recordings kept in Dropbox or
+OneDrive, whose folder links do not lead to the files inside them), check them, or take the link
+off.
+
+To share a folder from Nextcloud, choose Share on the folder, then Share link, and copy the link.
+Leave it open to anyone who has the link, without a password, and allow viewing and downloading.
+Linking a folder this way needs Nextcloud 29 or later, which serves a public share's files at
+`/public.php/dav/files/`; a single file's share link (`/s/…`) works with any version.
+
+After linking, the page fetches the start of one recording's first file as an annotator's browser
+would, and says whether annotators will be able to open it or what stands in the way: a link that is
+no longer shared, a share with a password, a link that opens a web page, or a repository that does
+not let other web pages read its files. Check on a recording's page does the same for each of its
+links. Browsers let a web page read a file from another site only when that site allows it (Cross-Origin Resource
+Sharing, CORS), and Nextcloud does not allow it until the web server in front of it is told to. Ask
+whoever runs the Nextcloud server to add these lines, with the study's own address (for a study on
+Firebase, `https://<project>.web.app`) in place of the example. For Apache, in the site's
+configuration or Nextcloud's `.htaccess`, with `mod_headers` enabled:
+
+```apache
+<If "%{REQUEST_URI} =~ m#^/(public\.php/dav/|(index\.php/)?s/)#">
+    Header always set Access-Control-Allow-Origin "https://your-study.web.app"
+    Header always set Access-Control-Expose-Headers "Content-Disposition, Content-Length"
+</If>
+```
+
+For nginx, a `map` in the `http` block chooses the requests, and two lines go in the location that
+passes requests to Nextcloud's PHP (`location ~ \.php(?:$|/)` in Nextcloud's own example), since
+nginx leaves out a server block's `add_header` lines in any location that has some of its own:
+
+```nginx
+map $request_uri $electrotag_origin {
+    ~^/(public\.php/dav/|(index\.php/)?s/)  "https://your-study.web.app";
+    default                                  "";
+}
+# in the location that passes requests to PHP:
+add_header Access-Control-Allow-Origin $electrotag_origin always;
+add_header Access-Control-Expose-Headers "Content-Disposition, Content-Length" always;
+```
+
+The page asks for each file with a plain request, without cookies or extra headers, so nothing else
+is needed. A file store such as Amazon S3, Azure Blob Storage or Google Cloud Storage calls the same
+permission its CORS rules: allow `GET` from the study's address. Until the repository allows it,
+annotators are told that the recording could not be fetched and are offered the next step, which is
+to download the file in a new tab and choose it, as for a link they paste themselves.
+
+Annotators receive the links of their own recordings only, and the page never shows them (someone
+who reads the page's traffic with the browser's developer tools can still find them, as with any file a
+web page downloads): the page fetches the files by itself when they open a recording, shows how far the download has got, and keeps a copy
+on the device when they choose to. Experts and administrators who open any recording to review,
+correct or replay it, or to see everyone's marks, have it fetched in the same way. A recording added
+again from another file loses its link, since that would no longer lead to the file it is registered
+from, and the list marks it Link out of date until it is linked again. The list marks each linked
+recording Online. Every change to the links is written to the audit log with the recordings and the
+repository's host. The links themselves are left out of it, because each one is a key to its file.
 
 ### Notes, retiring and removing
 
@@ -1347,6 +1435,11 @@ any characters), the channel types to give by name pattern (EXG1 to EXG8 as EOG,
 whether the channel types and bad channels of the recordings' `channels.tsv` files are used. These
 settings shape the manifests of recordings added afterwards; add a recording again with Replace for
 a change to apply to it.
+
+**Online repository** (`loading.online_repository`, off by default) lets annotators open the
+recordings linked under Recordings straight from the study's online repository, with no account
+there and no copy of their own ("The online repository", under Recordings). Off, the links are kept
+and no one receives them.
 
 **The next recording** chooses the order in which annotators are offered their recordings: at
 random among those they have not finished, in a reproducible order made from a seed and the

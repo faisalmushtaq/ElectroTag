@@ -61,6 +61,8 @@ export const AUDIT_OPS = Object.freeze({
   browse_access_set: 'Dataset given to an expert to look through, or taken back',
   power_line_set: 'Power-line frequency chosen (recordings, or a dataset\'s default)',
   power_line_check: 'Power-line frequency read from the recordings\' eeg.json',
+  // the study's online repository (repository.py)
+  repository_links_set: 'Recordings linked to the online repository, or their links taken off',
   training_request: 'Recordings asked for as training material',
   training_request_withdraw: 'Request for a training recording taken back',
   training_requests_decide: 'Requests for training recordings decided',

@@ -31,11 +31,12 @@ from typing import Any, TextIO
 from electrotag.app.common import now_local_iso
 
 SCHEMA = "electrotag.interaction_log"
-SCHEMA_VERSION = "1.5.0"  # 1.1.0: no "client": "web" in the header or in visit_started; 1.2.0: programme only
+SCHEMA_VERSION = "1.6.0"  # 1.1.0: no "client": "web" in the header or in visit_started; 1.2.0: programme only
 # while the training programme is unfinished, context_id in recording_opened, and context_changed events; 1.3.0:
 # visit_started has no fields of its own, the study writes the one log_closed, and error and log_problem events;
 # 1.4.0: no assessment_kind, dataset_root or output_root in the header (always empty since the browser version);
-# 1.5.0: view events say what moved the view (cause)
+# 1.5.0: view events say what moved the view (cause); 1.6.0: link_fetched and link_failed say where the link came
+# from (from: pasted, or the study's online repository)
 #: The mode of a visit in which an expert looked through recordings for training material (from 1 December 2026):
 #: other conditions than study work, so the analyses of the logs leave these visits out unless asked for them.
 BROWSE_MODE = "browse"

@@ -59,7 +59,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     highpass_enabled: true, highpass_hz: 1.0, notch_enabled: true, notch_hz: 50.0, notch_harmonics: false, method: "fir",
     iir_order: 4, locked: false,
   },
-  loading: { preload_memory_limit_mb: 2048, hash_source_files: true, apply_channel_types_from_bids: true, show_bids_bad_channels: true },
+  loading: { preload_memory_limit_mb: 2048, hash_source_files: true, apply_channel_types_from_bids: true, show_bids_bad_channels: true, online_repository: false },
   channels: {
     hide: [
       "TIME_STAMP_s", "TIME_STAMP_ms", "OR_TIME_STAMP_s", "OR_TIME_STAMP_ms", "COUNTER", "INTERPOLATED", "RAW_CQ", "BATTERY",

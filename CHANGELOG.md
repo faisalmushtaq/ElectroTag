@@ -5,6 +5,25 @@ Each section below describes the changes in one version of ElectroTag;
 
 ## Unreleased
 
+A study can now keep its recordings in an online repository, such as a Nextcloud server or any file
+store that serves files at a web address, so that annotators need neither an account there nor a copy
+of their own. The repository is optional: it is switched on in Study settings (Online repository, off
+by default), and only the study team links recordings, in Recordings, either when adding them (the
+share link of the same folder) or later, for a dataset, a reference set, the recordings chosen in the
+list, or one recording at a time with a link for each of its files (the way for Dropbox and OneDrive).
+Each recording is found in a shared folder by its path, and a Nextcloud folder share is read through
+Nextcloud's WebDAV for public shares (Nextcloud 29 and later). After linking, the page checks one link
+as an annotator's browser would and says what stands in the way, such as a repository that does not
+yet allow other web pages to read its files (the admin guide gives the lines for Apache and nginx).
+An annotator's recording then opens by itself, fetched from the repository into the browser and
+checked by its fingerprint as a chosen file is; the files never pass through the study. Annotators
+receive the links of their own recordings only, experts and administrators those of the recordings
+they open, and nobody is shown a link; the audit log keeps the recordings and the repository's host
+but never the links. Choosing files, the recordings folder, copies kept on the device and Open from a
+link work as before, and Open from a link now also takes Nextcloud share links. The interaction log's
+`link_fetched` and `link_failed` say where the link came from (`from`: `pasted` or `repository`), and
+its `schema_version` is now 1.6.0.
+
 The interaction logs guide is rewritten as one continuous account of what the logs record, and every
 kind of event now has an entry of its own in a new reference, docs/interaction_log_events.md, which
 lists all its fields, links to the events that usually come near it and keeps the notes on older logs.
