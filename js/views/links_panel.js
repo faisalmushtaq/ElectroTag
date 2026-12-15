@@ -4,6 +4,9 @@
 // service does not let the page read the file, the panel offers the next step: download the file
 // in a new tab, then choose it. The link is a secret: it is never stored, sent to the study or
 // written to the interaction log (only the service's name, the number of files and their size).
+// The open view also gives it the links the study keeps for a recording in its online repository
+// (open(items, {fromRepository: true}); js/data/repository.js): they are fetched the same way, and
+// never shown.
 
 import { h, clear } from '../ui/dom.js';
 import { logger } from '../log/logger.js';
@@ -27,7 +30,7 @@ export function openDownload(url) {
  *     recording's electrodes.tsv (js/data/fetch_links.js);
  *   chooseFile: opens the ordinary file chooser (the fallback's second step);
  *   extra: shown under the field (the open view's "Keep a copy on this device").
- * @returns {{el: HTMLElement, open: (items: {role?: string, url: string}[]) => Promise<boolean>, busy: () => boolean, cancel: () => void}}
+ * @returns {{el: HTMLElement, open: (items: {role?: string, url: string}[], options?: {fromRepository?: boolean}) => Promise<boolean>, busy: () => boolean, cancel: () => void}}
  */
 export function linkPanel({ onFiles, chooseFile, extra = null }) {
   const id = `open-links-${++panelSeq}`;
@@ -48,14 +51,16 @@ export function linkPanel({ onFiles, chooseFile, extra = null }) {
       h('span.progress', {}, h('span.progress-bar', { style: { width: p.total ? `${Math.round((p.loaded / p.total) * 100)}%` : '0%' } })));
   }
 
-  function problem(message, links) {
+  function problem(message, links, fromRepository = false) {
     clear(status);
     const downloads = (links || []).filter((l) => l && l.downloadUrl);
     const where = IS_IOS ? 'On an iPad the file goes to Downloads in the Files app.' : 'The file goes to your Downloads folder.';
     status.append(h('div.banner', { role: 'alert' },
       h('p', {}, message),
       downloads.length ? [
-        h('p', {}, downloads.length > 1 ? 'You can download the files instead, then choose them here:' : 'You can download the file instead, then choose it here:'),
+        h('p', {}, fromRepository
+          ? `You can download ${downloads.length > 1 ? 'the files' : 'the file'} from the study's online repository instead, then choose ${downloads.length > 1 ? 'them' : 'it'} here:`
+          : downloads.length > 1 ? 'You can download the files instead, then choose them here:' : 'You can download the file instead, then choose it here:'),
         h('div.btn-row', {},
           downloads.map((l, i) => h('button.btn', { type: 'button', 'data-log': 'link-download', onclick: () => { logger.event('link_fallback', { service: l.service, step: 'download' }); openDownload(l.downloadUrl); } },
             downloads.length > 1 ? `Download ${l.name || `file ${i + 1}`}` : 'Download the file')),
@@ -65,26 +70,31 @@ export function linkPanel({ onFiles, chooseFile, extra = null }) {
       ] : null));
   }
 
-  async function open(items) {
+  async function open(items, { fromRepository = false } = {}) {
     if (controller) return false;
     controller = new AbortController();
     go.disabled = true;
     stop.hidden = false;
     clear(status);
-    status.append(h('p.caption', {}, 'Asking the service for the file…'));
+    const from = fromRepository ? 'repository' : 'pasted';
+    status.append(h('p.caption', {}, fromRepository ? 'Fetching this recording from the study\'s online repository…' : 'Asking the service for the file…'));
     try {
       const r = await fetchLinkedFiles(items, { onProgress: progress, signal: controller.signal });
       const service = r.links[0].service;
-      logger.event('link_fetched', { service, files: r.files.length, size_bytes: r.bytes });
+      logger.event('link_fetched', { service, files: r.files.length, size_bytes: r.bytes, from });
       clear(status);
-      status.append(h('p.caption', {}, `Downloaded from ${SERVICE_NAMES[service] === SERVICE_NAMES.web ? 'the link' : SERVICE_NAMES[service]}: ${formatBytes(r.bytes)}.`));
+      const where = fromRepository ? 'the study\'s online repository' : SERVICE_NAMES[service] === SERVICE_NAMES.web ? 'the link' : SERVICE_NAMES[service];
+      status.append(h('p.caption', {}, `Downloaded from ${where}: ${formatBytes(r.bytes)}.`));
       onFiles(r.files, { service, bytes: r.bytes, links: r.links });
       return true;
     } catch (e) {
       if (!(e instanceof LinkError)) throw e;
-      logger.event('link_failed', { service: e.link ? e.link.service : '', kind: e.kind, status: e.status || 0 });
+      logger.event('link_failed', { service: e.link ? e.link.service : '', kind: e.kind, status: e.status || 0, from });
       const all = items.map((it) => { const p = parseLinks(it.url)[0]; return p && p.link ? p.link : null; });
-      problem(e.message, e.kind === 'aborted' || !e.link ? [] : all);
+      const message = !fromRepository ? e.message
+        : e.kind === 'aborted' ? 'The download from the study\'s online repository was stopped.'
+          : `This recording could not be fetched from the study's online repository: ${e.message}${e.kind === 'blocked' || e.kind === 'refuses' ? ' Let your study team know, so that they can check the repository\'s settings.' : ''}`;
+      problem(message, e.kind === 'aborted' || !e.link ? [] : all, fromRepository);
       return false;
     } finally {
       controller = null;
